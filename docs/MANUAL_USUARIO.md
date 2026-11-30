@@ -108,12 +108,17 @@ Las páginas se abren en el navegador solo al pulsar un enlace.
 En **Herramientas → Estructura documental** puedes preparar la entrega del
 proyecto. Guarda el proyecto, selecciona los apartados de memoria, anejos y
 documentos que quieras incluir, y edita los nombres directamente en el árbol.
+El apartado **1.2. Anejos a la Memoria** agrupa los anejos en un desplegable;
+el reportaje fotográfico y la ficha técnica aparecen primero. En **1.1. Memoria
+Descriptiva y Justificativa** puedes marcar **Resumen del presupuesto**: se crea
+un ODT base vacío en DOC04, enlazado desde el índice, que después se puede
+sobrescribir desde la herramienta de Presupuesto.
 En **DOCUMENTACIÓN COMPLEMENTARIA Y TRAMITACIÓN MUNICIPAL** puedes añadir un
 anejo con una tabla rellenable que enumera los ficheros, autorizaciones,
 tramitación ambiental, visado, replanteo y supervisión.
 El **Reportaje fotográfico** se genera en blanco. La **Ficha técnica de la
 obra** incluye una tabla editable: al generarla se completan los datos disponibles
-del proyecto, el plazo, los presupuestos y la fecha de generación. El plazo
+del proyecto, el plazo y los presupuestos. El plazo
 calculado de planificación tiene prioridad sobre el guardado en PPTP; fecha de
 redacción, ámbito, características y motivación quedan vacíos para completarlos.
 Los datos no se actualizan automáticamente en un ODT ya
@@ -139,6 +144,12 @@ con las carpetas **DOC01 - MEMORIA Y ANEJOS**, **DOC02 - PLANOS**,
 **DOC04 - PRESUPUESTO**. Crea los archivos base seleccionados en ODT; también
 crea las subcarpetas de los planos seleccionados y copia en ellas los archivos
 asociados; además, cada plano tiene su PDF vacío de una página en **DOC02 - PLANOS**.
+El check de **DOCUMENTO N.º 3** crea el ODT base del pliego sin capítulos en el
+árbol; la herramienta de PPTP puede completarlo y sobrescribirlo después. El
+check de **DOCUMENTO N.º 4** marca todos sus informes, cuyos checks también
+puedes activar individualmente. Cada informe seleccionado crea su ODT base vacío
+(mediciones, cuadros de precios, descompuestos y presupuestos), que se puede
+sobrescribir al generarlo desde la herramienta de Presupuesto.
 El índice enlaza el PDF, mientras que los archivos originales asociados se
 conservan como adjuntos. Los anejos se renombran y renumeran según la selección.
 Los archivos ajenos a la entrega no se sobrescriben.
@@ -157,11 +168,19 @@ esta coincida con la del maestro.
 No necesita contener una tabla de trazabilidad, filas de ejemplo ni un índice:
 la aplicación genera ambos con los documentos incluidos, en páginas propias que
 conservan el diseño de la plantilla sin alterar la carátula. La hoja de
-trazabilidad se presenta en A4 apaisado. El maestro
-enlaza la memoria, los anejos, el pliego y el presupuesto como subdocumentos, y
-los PDF de planos desde el índice. El índice muestra en mayúsculas la memoria,
-el pliego y los listados del presupuesto. Las rutas son relativas y se conserva la
-estructura de carpetas al mover la entrega. Al abrir el maestro en LibreOffice,
+trazabilidad se presenta en A4 apaisado con Arial Narrow de 10 pt; los nombres
+de documento aparecen en mayúsculas y enlazan con su archivo, excepto el maestro.
+Las columnas de fecha son más estrechas. Se evita un salto de página duplicado
+antes de esta hoja.
+
+El índice general enlaza **DOCUMENTO Nº 1** con el índice ODT de memoria y anejos
+y **DOCUMENTO Nº 4** con el índice ODT del presupuesto. Ambos índices enlazan los
+documentos generados de su apartado. El maestro también incluye la memoria, los
+anejos, el pliego y los informes del presupuesto como subdocumentos, y los PDF de
+planos desde el índice. Las secciones y subsecciones de los ODT base se numeran
+como **1.**, **1.1**, etc., reiniciando la numeración en cada documento.
+Las rutas son relativas y se conserva la estructura de carpetas al mover la
+entrega. Al abrir el maestro en LibreOffice,
 acepta la actualización de enlaces o utiliza **Herramientas → Actualizar →
 Vínculos** para incorporar los cambios de los subdocumentos.
 
@@ -231,8 +250,9 @@ esta configuración: hay que regenerarlos, conservando antes las ediciones manua
 #### Revisión de textos pendientes en el ODM
 
 Estructura documental incorpora en los nuevos maestros una macro de revisión.
-El enlace **Revisar pendientes del proyecto**, junto al índice, abre una ventana
-flotante con todos los marcadores `[PENDIENTE: descripción]` del maestro y sus
+El índice no añade un enlace para iniciarla. Puedes ejecutar
+**GestorPendientes.Main.ShowPending** desde el gestor de macros de LibreOffice;
+abre una ventana flotante con todos los marcadores `[PENDIENTE: descripción]` del maestro y sus
 subdocumentos vinculados, incluidas las tablas. Selecciona un aviso para ir al texto.
 También reconoce los marcadores antiguos `[PENDIENTE DE CONCRETAR: ...]` y los de
 configuración general. Puedes usar esta convención en documentos de otras herramientas.

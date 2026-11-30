@@ -10,7 +10,12 @@ El instalador incorpora Aseguramiento de la calidad en la instalación completa
 y permite seleccionarlo en la personalizada.
 
 La estructura documental incluye un reportaje fotográfico vacío y una ficha
-técnica editable con datos actuales del proyecto. La entrega debe regenerarse
+técnica editable con datos actuales del proyecto. Los anejos se agrupan en el
+desplegable 1.2, con esos dos documentos al inicio, y la selección generada se
+conserva al volver a abrir la herramienta. Los informes presupuestarios tienen
+checks independientes; también se crean ODT base vacíos para el resumen del
+presupuesto, el pliego y los informes seleccionados.
+La entrega debe regenerarse
 para actualizar estos datos, tras guardar una copia de las ediciones manuales.
 El informe de planificación usa A3 horizontal; la vista gráfica de Gantt se
 guarda por separado en PNG o PDF. Las tablas emplean Arial Narrow por defecto

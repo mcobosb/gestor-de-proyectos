@@ -7,7 +7,7 @@ Aplicación de escritorio para Windows que reúne el presupuesto, la documentaci
 ## Release v2.3.0
 
 - **Aseguramiento de la calidad:** incorporado al instalador completo y disponible como componente opcional en la instalación personalizada.
-- **Documentación:** reportaje fotográfico y ficha técnica editable; índices de anejos corregidos.
+- **Documentación:** anejos agrupados en el desplegable 1.2, con reportaje fotográfico y ficha técnica al inicio; selección restaurada al reabrir. Checks independientes para los informes de presupuesto y ODT base enlazados para completar desde sus herramientas.
 - **Informes:** cronograma A3 horizontal y tablas con tipografía Arial Narrow.
 - **BIM y PPTP:** gestión de identificadores IFC duplicados y corrección del guardado del pliego.
 

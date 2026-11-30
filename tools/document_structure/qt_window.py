@@ -10,11 +10,13 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
 )
 
+from budget_reports import REPORT_NAMES
 from localization import translate
 from tools._shared.reference_pill import add_reference_pill
 from . import TOOL_LABEL
 from .catalog import (
-    CATALOG, DOCUMENTATION_ANNEX_NUMBER, DOCUMENTATION_PROCEDURE_FIELDS, Entry,
+    BUDGET_SUMMARY_KEY, CATALOG, DOCUMENTATION_ANNEX_NUMBER,
+    DOCUMENTATION_PROCEDURE_FIELDS, Entry,
     PHOTOGRAPHIC_ANNEX_NUMBER, TECHNICAL_SHEET_ANNEX_NUMBER,
 )
 from .generation import (
@@ -82,8 +84,10 @@ class DocumentStructureWindow(QDialog):
         self._annexes: list[QTreeWidgetItem] = []
         self._memory_documents: list[QTreeWidgetItem] = []
         self._plans: list[QTreeWidgetItem] = []
+        self._budget_reports: list[QTreeWidgetItem] = []
         self._pptp_item: QTreeWidgetItem | None = None
         self._budget_item: QTreeWidgetItem | None = None
+        self._budget_summary_item: QTreeWidgetItem | None = None
         for index, entry in enumerate(CATALOG, 1):
             self._add_entry(self.tree, entry, index)
         self.tree.expandToDepth(1)
@@ -151,6 +155,7 @@ class DocumentStructureWindow(QDialog):
         is_pptp = document_number == 3 and title.startswith("DOCUMENTO")
         is_budget = document_number == 4 and title.startswith("DOCUMENTO")
         is_plan = document_number == 2 and title.startswith("Plano n.º")
+        is_budget_summary = document_number == 1 and entry.key == BUDGET_SUMMARY_KEY
         if tool:
             tool_name, title = tool
             item = self._item(parent, title, "Archivo base; completar desde la herramienta")
@@ -170,6 +175,12 @@ class DocumentStructureWindow(QDialog):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEditable)
             self._plans.append(item)
             return True
+        if is_budget_summary:
+            item = self._item(parent, title, "Archivo base vacío; completar desde Presupuesto")
+            item.setData(0, ROLE, {"kind": "budget_summary", "title": title})
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            self._budget_summary_item = item
+            return True
         if is_pptp or is_budget:
             label = (
                 "Archivo base; completar desde PPTP"
@@ -182,9 +193,14 @@ class DocumentStructureWindow(QDialog):
                 self._pptp_item = item
             else:
                 self._budget_item = item
-            for child in entry.children:
-                details = self._item(item, child.title, "Incluido al generar el documento")
-                self._disable(details, "El apartado forma parte del documento completo.")
+            if is_budget:
+                for report in REPORT_NAMES:
+                    detail = self._item(
+                        item, report, "Archivo base vacío; completar desde Presupuesto",
+                    )
+                    detail.setData(0, ROLE, {"kind": "budget_report", "report": report})
+                    detail.setFlags(detail.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    self._budget_reports.append(detail)
             return True
         if annex and entry.key == DOCUMENTATION_ANNEX_NUMBER:
             item = self._item(parent, title, "Anejo con tabla editable de documentación y trámites")
@@ -225,18 +241,19 @@ class DocumentStructureWindow(QDialog):
             (self._annexes if annex else self._memory_documents).append(item)
             return True
 
-        if entry.key == "02 Anejos" or annex and entry.children:
-            heading = self._item(
-                parent, title, "Anejos disponibles en filas independientes",
-            )
-            self._disable(heading, "Encabezado informativo; los anejos se muestran debajo como filas.")
+        if entry.key == "02 Anejos":
+            group = self._item(parent, title, "Selecciona los anejos que se incluirán")
+            has_children = False
             for child in entry.children:
-                self._add_entry(
-                    parent, child, document_number,
-                    annex=True, inherited_reason=inherited_reason or entry.external,
-                )
-            return True
-
+                has_children = self._add_entry(
+                    group, child, document_number, annex=True,
+                    inherited_reason=inherited_reason or entry.external,
+                ) or has_children
+            if has_children:
+                group.setFlags(group.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                return True
+            self._disable(group, "No hay anejos disponibles.")
+            return False
         reason = entry.external or inherited_reason or "Apartado informativo."
         item = self._item(parent, title, reason if not entry.children else "")
         has_children = False
@@ -326,12 +343,20 @@ class DocumentStructureWindow(QDialog):
             item.setData(0, FILE_ROLE, saved["file"])
             item.setText(2, Path(saved["file"]).name if saved["file"] else "")
             item.setCheckState(0, Qt.CheckState.Checked)
+        selected_reports = selection["informes_presupuesto"]
+        if selection["presupuesto"] and not selected_reports:
+            selected_reports = list(REPORT_NAMES)
+        for item in self._budget_reports:
+            report = item.data(0, ROLE)["report"]
+            item.setCheckState(
+                0, Qt.CheckState.Checked if report in selected_reports else Qt.CheckState.Unchecked,
+            )
         self._pptp_item.setCheckState(
             0, Qt.CheckState.Checked if selection["pptp"] else Qt.CheckState.Unchecked,
         )
-        self._budget_item.setCheckState(
+        self._budget_summary_item.setCheckState(
             0, Qt.CheckState.Checked
-            if selection["presupuesto"] else Qt.CheckState.Unchecked,
+            if selection["resumen_presupuesto"] else Qt.CheckState.Unchecked,
         )
 
     def _set_subtree(self, item: QTreeWidgetItem, state: Qt.CheckState) -> None:
@@ -436,10 +461,21 @@ class DocumentStructureWindow(QDialog):
             if item.checkState(0) == Qt.CheckState.Checked
         ]
 
+    def _selected_budget_reports(self) -> list[str]:
+        """Devuelve los informes de presupuesto marcados en el árbol."""
+        return [
+            item.data(0, ROLE)["report"]
+            for item in self._budget_reports
+            if item.checkState(0) == Qt.CheckState.Checked
+        ]
+
     def _refresh_copy_button(self) -> None:
         """Habilita la generación solo cuando hay una selección y un proyecto guardado."""
         selected = bool(
             self._selected_annexes() or self._selected_memory_documents() or self._selected_plans()
+            or self._selected_budget_reports()
+            or self._budget_summary_item
+            and self._budget_summary_item.checkState(0) == Qt.CheckState.Checked
             or self._pptp_item and self._pptp_item.checkState(0) == Qt.CheckState.Checked
             or self._budget_item and self._budget_item.checkState(0) == Qt.CheckState.Checked
         )
@@ -506,8 +542,16 @@ class DocumentStructureWindow(QDialog):
         annexes = self._selected_annexes()
         memory_documents = self._selected_memory_documents()
         plans = self._selected_plans()
+        budget_reports = self._selected_budget_reports()
         pptp = bool(self._pptp_item and self._pptp_item.checkState(0) == Qt.CheckState.Checked)
-        budget = bool(self._budget_item and self._budget_item.checkState(0) == Qt.CheckState.Checked)
+        budget = bool(
+            self._budget_item
+            and self._budget_item.checkState(0) == Qt.CheckState.Checked
+        )
+        budget_summary = bool(
+            self._budget_summary_item
+            and self._budget_summary_item.checkState(0) == Qt.CheckState.Checked
+        )
         selection = {
             "anejos": annexes,
             "memoria": memory_documents,
@@ -522,6 +566,8 @@ class DocumentStructureWindow(QDialog):
             ],
             "pptp": pptp,
             "presupuesto": budget,
+            "informes_presupuesto": budget_reports,
+            "resumen_presupuesto": budget_summary,
         }
         generation_succeeded = False
         try:
@@ -529,6 +575,8 @@ class DocumentStructureWindow(QDialog):
                 project, self.app, self.master_name.text(),
                 annexes, plans, memory_documents=memory_documents,
                 include_pptp=pptp, include_budget=budget,
+                budget_reports=budget_reports,
+                include_budget_summary=budget_summary,
                 destination=destination, selection=selection,
             )
             generation_succeeded = True

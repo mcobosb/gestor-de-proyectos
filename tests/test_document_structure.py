@@ -101,8 +101,8 @@ class DocumentStructureTests(unittest.TestCase):
                 }
                 self.assertTrue(set(expected) <= defined_styles)
 
-    def test_traceability_table_uses_narrow_or_configured_table_fonts(self) -> None:
-        """La trazabilidad no hereda la fuente del texto de la plantilla."""
+    def test_traceability_table_uses_ten_point_arial_narrow(self) -> None:
+        """La trazabilidad mantiene su tipografía fija aunque el proyecto configure otra."""
         for font in (None, "Courier New"):
             with self.subTest(font=font), TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -123,8 +123,18 @@ class DocumentStructureTests(unittest.TestCase):
                             for node in content.iter(_tag("style:style"))}
                 for paragraph in table.iter(_tag("text:p")):
                     style = declared[paragraph.get(_tag("text:style-name"))]
-                    self.assertEqual(style.find(_tag("style:text-properties")).get(_tag("fo:font-family")),
-                                     font or "Arial Narrow")
+                    properties = style.find(_tag("style:text-properties"))
+                    self.assertEqual(properties.get(_tag("fo:font-family")), "Arial Narrow")
+                    self.assertEqual(properties.get(_tag("fo:font-size")), "10pt")
+                widths = [
+                    declared[column.get(_tag("table:style-name"))].find(
+                        _tag("style:table-column-properties"),
+                    ).get(
+                        _tag("style:rel-column-width"),
+                    )
+                    for column in table.findall(_tag("table:table-column"))
+                ]
+                self.assertEqual(widths, ["14*", "42*", "11*", "12*", "11*", "10*"])
 
     def test_master_replaces_legacy_five_column_traceability_and_punctuated_index(self) -> None:
         """No confunde referencias de portada con el índice ni exige seis columnas antiguas."""
@@ -157,6 +167,7 @@ class DocumentStructureTests(unittest.TestCase):
             self.assertEqual(len(tables[0].findall(_tag("table:table-column"))), 6)
             self.assertNotIn("DATO_ANTIGUO", "".join(body.itertext()))
             self.assertNotIn("ÍNDICE_ANTIGUO", "".join(body.itertext()))
+            self.assertNotIn("Revisar pendientes del proyecto", "".join(body.itertext()))
 
     def test_master_keeps_generated_traceability_when_template_index_precedes_it(self) -> None:
         """El índice de una plantilla antigua no puede borrar la nueva trazabilidad."""
@@ -274,10 +285,14 @@ class DocumentStructureTests(unittest.TestCase):
             self.assertEqual(properties.get(_tag("fo:font-size")), "8pt")
             self.assertEqual(properties.get(_tag("fo:font-weight")), "bold")
             self.assertIsNotNone(table.find(_tag("table:table-header-rows")))
+            expected_rows = [
+                tuple(value.upper() if column == 1 else value for column, value in enumerate(row))
+                for row in rows
+            ]
             self.assertEqual([
                 tuple("".join(cell.itertext()) for cell in row.findall(_tag("table:table-cell")))
                 for row in table.findall(_tag("table:table-row"))
-            ], rows)
+            ], expected_rows)
             self.assertIn("ÍNDICE", "".join(body.itertext()))
             for layout in original_styles.iter(_tag("style:page-layout")):
                 self.assertTrue(any(ET.tostring(candidate) == ET.tostring(layout)
@@ -312,6 +327,72 @@ class DocumentStructureTests(unittest.TestCase):
                 index_page = next(index for index, text in enumerate(pages) if "DOCUMENTO Nº 1. MEMORIA Y ANEJOS." in text)
                 self.assertLess(cover_page, trace_page)
                 self.assertLess(trace_page, index_page)
+
+    def test_master_removes_one_redundant_blank_page_before_traceability(self) -> None:
+        """Conserva un salto de plantilla y evita duplicarlo con el título de trazabilidad."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = _new_report("Carátula", "Proyecto", ReportSettings())
+            cover_break = ET.SubElement(template.automatic_styles, _tag("style:style"), {
+                _tag("style:name"): "CoverPageBreak",
+                _tag("style:family"): "paragraph",
+            })
+            ET.SubElement(cover_break, _tag("style:paragraph-properties"), {
+                _tag("fo:break-after"): "page",
+            })
+            template.paragraph("Contenido de carátula", "CoverPageBreak")
+            for name in ("TraceabilityPageBreak1", "TraceabilityPageBreak2"):
+                style = ET.SubElement(template.automatic_styles, _tag("style:style"), {
+                    _tag("style:name"): name,
+                    _tag("style:family"): "paragraph",
+                })
+                ET.SubElement(style, _tag("style:paragraph-properties"), {
+                    _tag("fo:break-before"): "page",
+                })
+                template.paragraph("", name)
+            template.paragraph("HOJA DE TRAZABILIDAD")
+            template.table(
+                ["CÓDIGO", "DOCUMENTO", "FECHA EDICIÓN", "EDITADO", "FECHA COMPROBACIÓN", "VALIDADO"],
+                [],
+            )
+            source = root / "plantilla.odt"
+            target = root / "Maestro.odm"
+            template.write(source)
+
+            write_project_master(
+                source, target, fields={}, traceability=[], links=[], folder=root,
+                index_entries=[],
+            )
+
+            with ZipFile(target) as archive:
+                content = ET.fromstring(archive.read("content.xml"))
+            body = content.find(f"{_tag('office:body')}/{_tag('office:text')}")
+            remaining_breaks = [
+                paragraph for paragraph in body.findall(_tag("text:p"))
+                if paragraph.get(_tag("text:style-name"), "").startswith("TraceabilityPageBreak")
+            ]
+            self.assertEqual(len(remaining_breaks), 1)
+            soffice = shutil.which("soffice") or str(
+                Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+                / "LibreOffice" / "program" / "soffice.exe"
+            )
+            if Path(soffice).is_file():
+                from pypdf import PdfReader
+
+                subprocess.run(
+                    [soffice, f"-env:UserInstallation={(root / 'lo-profile').as_uri()}",
+                     "--headless", "--convert-to", "pdf", "--outdir", str(root), str(target)],
+                    check=True, capture_output=True, timeout=90,
+                )
+                pages = [
+                    " ".join((page.extract_text() or "").split())
+                    for page in PdfReader(root / "Maestro.pdf").pages
+                ]
+                cover_page = next(index for index, text in enumerate(pages) if "Carátula" in text)
+                trace_page = next(
+                    index for index, text in enumerate(pages) if "CÓDIGO" in text
+                )
+                self.assertEqual(trace_page - cover_page, 2)
 
     def test_annex_covers_belong_to_master_and_keep_template_pages(self) -> None:
         """Las portadas se separan de los vínculos y mantienen la cabecera y el pie."""
@@ -374,6 +455,10 @@ class DocumentStructureTests(unittest.TestCase):
                 include_pptp=True,
                 memory_documents=[{"title": "Objeto", "outline": ["Alcance"]}],
             )
+            pptp = master.parent / DOCUMENT_FOLDERS[2] / "PPTP.odt"
+            with ZipFile(pptp) as archive:
+                pptp_content = ET.fromstring(archive.read("content.xml"))
+            self.assertNotIn("Capítulo I:", "".join(pptp_content.itertext()))
             plans_document = master.parent / DOCUMENT_FOLDERS[1] / "Planos.odt"
             self.assertTrue(plans_document.is_file())
             expected_plan_pdfs = [
@@ -393,16 +478,16 @@ class DocumentStructureTests(unittest.TestCase):
                 plans_content = ET.fromstring(archive.read("content.xml"))
                 self.assertEqual(
                     [heading.text for heading in plans_content.iter(_tag("text:h"))],
-                    ["PLANO Nº 01. Situación", "PLANO Nº 02. Planta general"],
+                    ["1. PLANO Nº 01. Situación", "2. PLANO Nº 02. Planta general"],
                 )
                 plans_toc = plans_content.find(".//" + _tag("text:table-of-content"))
                 self.assertIsNotNone(plans_toc)
                 self.assertEqual(
                     [
                         link.text for link in plans_toc.iter(_tag("text:a"))
-                        if link.text and link.text.startswith("PLANO Nº")
+                        if link.text and "PLANO Nº" in link.text
                     ],
-                    ["PLANO Nº 01. Situación", "PLANO Nº 02. Planta general"],
+                    ["1. PLANO Nº 01. Situación", "2. PLANO Nº 02. Planta general"],
                 )
             with ZipFile(master) as archive:
                 content = ET.fromstring(archive.read("content.xml"))
@@ -465,7 +550,7 @@ class DocumentStructureTests(unittest.TestCase):
             ]
             self.assertEqual(sum(
                 len(list(entry.iter(_tag("text:bookmark-ref")))) for entry in index_entries
-            ), 5)
+            ), 7)
             plan_entry = next(
                 node for node in index_entries if "PLANO Nº 01" in "".join(node.itertext())
             )
@@ -992,7 +1077,7 @@ class DocumentStructureTests(unittest.TestCase):
             text = " ".join(content.itertext())
             self.assertIn("TRAZABILIDAD", text)
             self.assertIn("ÍNDICE", text)
-            self.assertIn("Memoria Descriptiva y Justificativa", text)
+            self.assertIn("MEMORIA DESCRIPTIVA Y JUSTIFICATIVA", text)
             self.assertTrue(list(content.iter(_tag("text:section-source"))))
 
     def test_master_uses_configured_template_without_requiring_a_logo(self) -> None:
@@ -1072,20 +1157,25 @@ class DocumentStructureTests(unittest.TestCase):
                     with ZipFile(master) as archive:
                         master_content = ET.fromstring(archive.read("content.xml"))
                     budget_index_labels = []
-                    for entry in master_content.iter(_tag("text:p")):
+                    master_body = master_content.find(
+                        f"{_tag('office:body')}/{_tag('office:text')}",
+                    )
+                    for entry in master_body:
+                        if entry.tag == _tag("text:section"):
+                            break
                         link = entry.find(_tag("text:a"))
-                        if (
-                            link is not None
-                            and unquote(link.get(_tag("xlink:href"), "")).startswith(
-                                f"../{DOCUMENT_FOLDERS[3]}/"
-                            )
-                        ):
+                        if link is not None and unquote(
+                            link.get(_tag("xlink:href"), ""),
+                        ).startswith(f"../{DOCUMENT_FOLDERS[3]}/"):
                             budget_index_labels.append("".join(link.itertext()))
                     from budget_reports import REPORT_NAMES
 
                     self.assertCountEqual(
                         budget_index_labels,
-                        [report.upper() for report in REPORT_NAMES],
+                        [
+                            "DOCUMENTO Nº 4. PRESUPUESTO.",
+                            *(report.upper() for report in REPORT_NAMES),
+                        ],
                     )
                     relocated = Path(directory) / "Traslado # % á"
                     shutil.copytree(master.parent, relocated)
@@ -1106,10 +1196,10 @@ class DocumentStructureTests(unittest.TestCase):
                                 [urljoin(base, href) for href in section_hrefs],
                                 [(folder / path).as_uri() for path in document_paths],
                             )
-                            self.assertCountEqual(
-                                [urljoin(base, href) for href in index_hrefs],
-                                [(folder / path).as_uri()
-                                 for path in document_paths + plan_pdf_paths],
+                            self.assertEqual(
+                                {urljoin(base, href) for href in index_hrefs},
+                                {(folder / path).as_uri()
+                                 for path in document_paths + plan_pdf_paths},
                             )
                             self.assertTrue(all((folder / path).is_file()
                                                 for path in document_paths + plan_paths))
@@ -1283,18 +1373,18 @@ class DocumentStructureTests(unittest.TestCase):
                         cell.get(_tag("table:style-name")) == "TraceabilityHeaderCell"
                         for cell in header_cells
                     ))
-                    self.assertEqual(len(trace_rows), 2)
+                    self.assertEqual(len(trace_rows), 4)
                     first_row = trace_rows[0].findall(_tag("table:table-cell"))
                     second_row = trace_rows[1].findall(_tag("table:table-cell"))
                     self.assertEqual(len(first_row), 6)
                     self.assertEqual(len(second_row), 6)
                     self.assertEqual(
                         ["".join(cell.itertext()) for cell in first_row],
-                        ["MAESTRO", "Maestro de prueba.odm", "", "Ana", "", ""],
+                        ["MAESTRO", "MAESTRO DE PRUEBA.ODM", "", "Ana", "", ""],
                     )
                     self.assertEqual(
                         ["".join(cell.itertext()) for cell in second_row],
-                        ["DOC01-A01", "Gestión de residuos", "", "Ana", "", ""],
+                        ["DOC01-A01", "GESTIÓN DE RESIDUOS", "", "Ana", "", ""],
                     )
                     for index, row in enumerate((first_row, second_row)):
                         self.assertEqual("".join(row[2].itertext()), "")
@@ -1312,6 +1402,10 @@ class DocumentStructureTests(unittest.TestCase):
                     self.assertEqual(references, [
                         "../DOC01 - MEMORIA Y ANEJOS/"
                         "ANEJO 01 - Gestión de residuos.odt",
+                        "../DOC01 - MEMORIA Y ANEJOS/"
+                        "ÍNDICE DEL DOCUMENTO Nº 1. MEMORIA Y ANEJOS.odt",
+                        "../DOC04 - PRESUPUESTO/"
+                        "ÍNDICE DEL DOCUMENTO Nº 4. PRESUPUESTO.odt",
                     ])
                     body = content.find(f"{_tag('office:body')}/{_tag('office:text')}")
                     self.assertIsNotNone(body)
@@ -1320,7 +1414,7 @@ class DocumentStructureTests(unittest.TestCase):
                         if child.tag == _tag("text:section")
                         and child.get(_tag("text:name"), "").startswith("Documento vinculado ")
                     ]
-                    self.assertEqual(len(linked_sections), 1)
+                    self.assertEqual(len(linked_sections), 3)
                     previous = list(body)[list(body).index(linked_sections[0]) - 1]
                     self.assertEqual(
                         previous.get(_tag("text:style-name")),
@@ -1542,7 +1636,7 @@ class DocumentStructureTests(unittest.TestCase):
                 self.assertEqual(rows["SERVICIO"], "Servicio de obras")
                 self.assertEqual(rows["PRESUPUESTO DE EJECUCIÓN MATERIAL"], "100,00 €")
                 self.assertEqual(rows["PRESUPUESTO BASE DE LICITACIÓN (IVA INCLUIDO)"], "143,99 €")
-                self.assertRegex(rows["FECHA DE GENERACIÓN / ACTUALIZACIÓN"], r"^\d{2}/\d{2}/\d{4}$")
+                self.assertNotIn("FECHA DE GENERACIÓN / ACTUALIZACIÓN", rows)
                 for label in ("FECHA REDACCIÓN", "ÁMBITO", "CARACTERÍSTICAS", "MOTIVACIÓN"):
                     self.assertEqual(rows[label], "")
 
@@ -1687,8 +1781,8 @@ class DocumentStructureTests(unittest.TestCase):
                 window.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
-    def test_annexes_are_visible_without_expandable_groups(self) -> None:
-        """Muestra todos los anejos en filas independientes dentro del documento 1."""
+    def test_annexes_are_grouped_and_generated_ones_come_first(self) -> None:
+        """Agrupa los anejos en 1.2 y prioriza sus dos fichas editables."""
         QApplication.instance() or QApplication([])
         with TemporaryDirectory() as directory, patch(
             "budget_qt_window.user_data_directory", return_value=Path(directory),
@@ -1699,19 +1793,42 @@ class DocumentStructureTests(unittest.TestCase):
                 document = window.tree.topLevelItem(0)
                 self.assertTrue(document.isExpanded())
                 self.assertTrue(window._annexes)
+                annex_group = next(
+                    document.child(index) for index in range(document.childCount())
+                    if document.child(index).text(0) == "1.2. Anejos a la Memoria"
+                )
+                self.assertFalse(annex_group.isDisabled())
+                self.assertTrue(annex_group.isExpanded())
+                self.assertEqual(
+                    [item.text(0) for item in window._annexes[:2]],
+                    ["Reportaje fotográfico", "Ficha técnica de la obra"],
+                )
                 for annex in window._annexes:
                     with self.subTest(annex=annex.text(0)):
-                        self.assertIs(annex.parent(), document)
+                        self.assertIs(annex.parent(), annex_group)
                         self.assertEqual(annex.childCount(), 0)
                         self.assertFalse(annex.isHidden())
 
-                for title in ("1.2. Anejos a la Memoria", "Redes de Servicios Urbanos"):
-                    heading = next(
-                        document.child(index) for index in range(document.childCount())
-                        if document.child(index).text(0) == title
-                    )
-                    self.assertTrue(heading.isDisabled())
-                    self.assertEqual(heading.childCount(), 0)
+                self.assertNotIn(
+                    "Redes de Servicios Urbanos",
+                    [annex_group.child(index).text(0) for index in range(annex_group.childCount())],
+                )
+                self.assertTrue(any(
+                    item.text(0) == "Abastecimiento de agua potable y red contra incendios"
+                    for item in window._annexes
+                ))
+                self.assertEqual(window.tree.topLevelItem(2).childCount(), 0)
+                self.assertIs(window._budget_summary_item.parent(), document.child(0))
+                from budget_reports import REPORT_NAMES
+
+                self.assertEqual(
+                    [item.text(0) for item in window._budget_reports], list(REPORT_NAMES),
+                )
+                self.assertTrue(all(
+                    not item.isDisabled()
+                    and item.flags() & Qt.ItemFlag.ItemIsUserCheckable
+                    for item in window._budget_reports
+                ))
             finally:
                 window.deleteLater()
                 app.deleteLater()
@@ -1736,7 +1853,10 @@ class DocumentStructureTests(unittest.TestCase):
                 dialog = DocumentStructureWindow(app)
                 dialogs.append(dialog)
 
-                annex = dialog._annexes[0]
+                annex = next(
+                    item for item in dialog._annexes
+                    if item.text(0) == "Cartografía y Topografía"
+                )
                 annex.setText(0, "Cartografía actualizada")
                 annex.setCheckState(0, Qt.CheckState.Checked)
                 memory = dialog._memory_documents[0]
@@ -1748,8 +1868,12 @@ class DocumentStructureTests(unittest.TestCase):
                 plan.setText(2, plan_file.name)
                 plan.setCheckState(0, Qt.CheckState.Checked)
                 dialog._pptp_item.setCheckState(0, Qt.CheckState.Checked)
-                dialog._budget_item.setCheckState(0, Qt.CheckState.Checked)
+                dialog._budget_reports[0].setCheckState(0, Qt.CheckState.Checked)
+                dialog._budget_summary_item.setCheckState(0, Qt.CheckState.Checked)
                 dialog.master_name.setText("Maestro guardado.odm")
+                self.assertEqual(
+                    dialog._budget_item.checkState(0), Qt.CheckState.PartiallyChecked,
+                )
 
                 with (
                     patch.object(QFileDialog, "getExistingDirectory", return_value=str(destination)),
@@ -1763,6 +1887,33 @@ class DocumentStructureTests(unittest.TestCase):
                 self.assertIsNotNone(saved)
                 self.assertEqual(saved["nombre_maestro"], "Maestro guardado.odm")
                 self.assertEqual(saved["planos"][0]["numero"], 4)
+                self.assertTrue(saved["resumen_presupuesto"])
+                self.assertFalse(saved["presupuesto"])
+                self.assertEqual(saved["informes_presupuesto"], ["Mediciones"])
+                self.assertTrue((
+                    destination / TECHNICAL_DOCUMENTS_FOLDER / DOCUMENT_FOLDERS[3]
+                    / "Mediciones.odt"
+                ).is_file())
+                summary_file = (
+                    destination / TECHNICAL_DOCUMENTS_FOLDER / DOCUMENT_FOLDERS[3]
+                    / "Presupuesto resumen.odt"
+                )
+                self.assertTrue(summary_file.is_file())
+                master_file = (
+                    destination / TECHNICAL_DOCUMENTS_FOLDER / "Maestro guardado.odm"
+                )
+                with ZipFile(master_file) as archive:
+                    master_content = ET.fromstring(archive.read("content.xml"))
+                summary_entry = next(
+                    paragraph for paragraph in master_content.iter(_tag("text:p"))
+                    if "RESUMEN DEL PRESUPUESTO." in "".join(paragraph.itertext())
+                )
+                summary_link = summary_entry.find(".//" + _tag("text:a"))
+                self.assertIsNotNone(summary_link)
+                self.assertEqual(
+                    unquote(summary_link.get(_tag("xlink:href"))),
+                    f"../{DOCUMENT_FOLDERS[3]}/Presupuesto resumen.odt",
+                )
 
                 reopened = DocumentStructureWindow(app)
                 dialogs.append(reopened)
@@ -1776,7 +1927,15 @@ class DocumentStructureTests(unittest.TestCase):
                     [{"title": "Plano de trazado revisado", "file": str(plan_file)}],
                 )
                 self.assertEqual(reopened._pptp_item.checkState(0), Qt.CheckState.Checked)
-                self.assertEqual(reopened._budget_item.checkState(0), Qt.CheckState.Checked)
+                self.assertEqual(
+                    reopened._budget_item.checkState(0), Qt.CheckState.PartiallyChecked,
+                )
+                self.assertEqual(
+                    reopened._selected_budget_reports(), ["Mediciones"],
+                )
+                self.assertEqual(
+                    reopened._budget_summary_item.checkState(0), Qt.CheckState.Checked,
+                )
             finally:
                 for dialog in dialogs:
                     dialog.deleteLater()
@@ -1967,20 +2126,26 @@ class DocumentStructureTests(unittest.TestCase):
                         "title": "Objeto del proyecto y antecedentes",
                         "outline": ["Objeto y alcance", "Antecedentes"],
                     }],
+                    budget_reports=["Mediciones", "Presupuesto resumen"],
                 )
 
                 documents = Path(directory) / TECHNICAL_DOCUMENTS_FOLDER / DOCUMENT_FOLDERS[0]
                 memory = documents / f"{MEMORY_DOCUMENT_TITLE}.odt"
                 annex = documents / "ANEJO 01 - Topografía revisada.odt"
+                doc01_index = documents / "ÍNDICE DEL DOCUMENTO Nº 1. MEMORIA Y ANEJOS.odt"
+                doc04_folder = Path(directory) / TECHNICAL_DOCUMENTS_FOLDER / DOCUMENT_FOLDERS[3]
+                doc04_index = doc04_folder / "ÍNDICE DEL DOCUMENTO Nº 4. PRESUPUESTO.odt"
                 self.assertTrue(memory.is_file())
                 self.assertEqual(len(list(documents.glob("Memoria *.odt"))), 1)
                 self.assertTrue(annex.is_file())
+                self.assertTrue(doc01_index.is_file())
+                self.assertTrue(doc04_index.is_file())
                 with ZipFile(annex) as archive:
                     content = ET.fromstring(archive.read("content.xml"))
                     visible = "".join(content.itertext())
                     self.assertIn("ANEJO Nº 1: TOPOGRAFÍA REVISADA", visible)
-                    self.assertIn("Sistema de referencia", visible)
-                    self.assertIn("Levantamiento", visible)
+                    self.assertIn("1. Sistema de referencia", visible)
+                    self.assertIn("2. Levantamiento", visible)
                     self.assertFalse(any(content.iter(_tag("table:table"))))
                     self.assertEqual(
                         [heading.get(_tag("text:style-name")) for heading in content.iter(_tag("text:h"))],
@@ -2002,10 +2167,11 @@ class DocumentStructureTests(unittest.TestCase):
                 with ZipFile(memory) as archive:
                     memory_content = ET.fromstring(archive.read("content.xml"))
                     visible = "".join(memory_content.itertext())
-                    self.assertIn("Estado actual", visible)
-                    self.assertIn("Situación e inventario", visible)
-                    self.assertIn("Objeto del proyecto y antecedentes", visible)
-                    self.assertIn("Objeto y alcance", visible)
+                    self.assertIn("1. Estado actual", visible)
+                    self.assertIn("1.1 Situación e inventario", visible)
+                    self.assertIn("1.2 Deficiencias", visible)
+                    self.assertIn("2. Objeto del proyecto y antecedentes", visible)
+                    self.assertIn("2.1 Objeto y alcance", visible)
                     self.assertEqual(
                         [heading.get(_tag("text:style-name"))
                          for heading in memory_content.iter(_tag("text:h"))],
@@ -2029,19 +2195,64 @@ class DocumentStructureTests(unittest.TestCase):
                     ]
                     self.assertTrue(any(f"{MEMORY_DOCUMENT_TITLE}.odt" in link for link in links))
                     self.assertTrue(any("ANEJO 01 - Topografía revisada.odt" in link for link in links))
-                    memory_index_link = next(
-                        node for node in content.iter(_tag("text:a"))
-                        if MEMORY_DOCUMENT_TITLE.upper() in "".join(node.itertext())
+                    memory_index = next(
+                        paragraph for paragraph in content.iter(_tag("text:p"))
+                        if (
+                            paragraph.get(_tag("text:style-name")) == "PPTPContents2"
+                            and "".join(paragraph.itertext()).startswith(
+                                MEMORY_DOCUMENT_TITLE.upper(),
+                            )
+                        )
                     )
+                    memory_index_link = memory_index.find(_tag("text:a"))
                     self.assertEqual(
                         unquote(memory_index_link.get(_tag("xlink:href"), "")),
                         f"../DOC01 - MEMORIA Y ANEJOS/{MEMORY_DOCUMENT_TITLE}.odt",
                     )
-                    memory_index = next(
-                        paragraph for paragraph in content.iter(_tag("text:p"))
-                        if paragraph.find(_tag("text:a")) is memory_index_link
-                    )
                     self.assertIsNotNone(memory_index.find(_tag("text:tab")))
+
+                    master_hrefs = {
+                        unquote(node.get(_tag("xlink:href"), ""))
+                        for node in content.iter(_tag("text:a"))
+                    }
+                    self.assertIn(
+                        f"../DOC01 - MEMORIA Y ANEJOS/{doc01_index.name}",
+                        master_hrefs,
+                    )
+                    self.assertIn(
+                        f"../DOC04 - PRESUPUESTO/{doc04_index.name}",
+                        master_hrefs,
+                    )
+
+                    traceability = next(
+                        table for table in content.iter(_tag("table:table"))
+                        if table.get(_tag("table:name")) == "ProjectTraceabilityTable"
+                    )
+                    for row in traceability.findall(_tag("table:table-row")):
+                        cells = row.findall(_tag("table:table-cell"))
+                        code = "".join(cells[0].itertext())
+                        title = "".join(cells[1].itertext())
+                        self.assertEqual(title, title.upper())
+                        document_links = list(cells[1].iter(_tag("text:a")))
+                        if code == "MAESTRO":
+                            self.assertFalse(document_links)
+                        else:
+                            self.assertEqual(len(document_links), 1)
+
+                for index_file, expected_links in (
+                    (doc01_index, {memory.name, annex.name}),
+                    (
+                        doc04_index,
+                        {"Mediciones.odt", "Presupuesto resumen.odt"},
+                    ),
+                ):
+                    with ZipFile(index_file) as archive:
+                        index_content = ET.fromstring(archive.read("content.xml"))
+                    index_links = {
+                        unquote(node.get(_tag("xlink:href"), ""))
+                        for node in index_content.iter(_tag("text:a"))
+                    }
+                    self.assertEqual(index_links, expected_links)
             finally:
                 window.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

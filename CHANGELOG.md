@@ -6,6 +6,11 @@
   ficha técnica editable con datos actuales del proyecto. Los títulos de anejos
   distinguen el número sin negrita y el nombre en negrita; los índices del maestro
   se delimitan a sus documentos y sus referencias apuntan a las páginas correspondientes.
+  Los anejos se agrupan bajo el desplegable 1.2, con el reportaje fotográfico y
+  la ficha técnica al inicio. La selección generada se guarda en el proyecto y
+  se restaura al reabrir la herramienta. Los informes presupuestarios disponen
+  de checks independientes. Se crean y enlazan ODT base vacíos para el resumen
+  del presupuesto, el pliego y los informes presupuestarios.
 - **Informes.** El informe de planificación se genera en A3 horizontal; las
   tablas usan Arial Narrow por defecto y las cabeceras dimensionales de medición
   emplean 10 pt en negrita, respetando los ajustes de estilo del proyecto.

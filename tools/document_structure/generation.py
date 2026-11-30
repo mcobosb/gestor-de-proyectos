@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import BinaryIO
+from urllib.parse import quote
 from xml.etree import ElementTree as ET
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
@@ -22,10 +23,10 @@ from tools._shared.document_layout import (
     template_paragraph_styles,
 )
 from .catalog import (
-    CATALOG, DOCUMENTATION_PROCEDURE_FIELDS, TEMPLATES, copy_templates,
+    DOCUMENTATION_PROCEDURE_FIELDS, TEMPLATES, copy_templates,
 )
 from .office import (
-    MASTER_NAME, _master_link, renumber_annex,
+    MASTER_NAME, TraceabilityRow, _master_link, renumber_annex,
     write_office_document, write_project_master,
 )
 
@@ -230,6 +231,23 @@ def _validate_saved_selection(selection: object) -> dict[str, object]:
             raise ValueError("El registro de generación contiene un plano seleccionado no válido.")
     if not isinstance(selection.get("pptp"), bool) or not isinstance(selection.get("presupuesto"), bool):
         raise ValueError("El registro de generación contiene opciones documentales no válidas.")
+    from budget_reports import REPORT_NAMES
+
+    if "informes_presupuesto" not in selection:
+        selection["informes_presupuesto"] = (
+            list(REPORT_NAMES) if selection["presupuesto"] else []
+        )
+    budget_reports = selection["informes_presupuesto"]
+    if (
+        not isinstance(budget_reports, list)
+        or any(not isinstance(report, str) or report not in REPORT_NAMES for report in budget_reports)
+        or len(set(budget_reports)) != len(budget_reports)
+    ):
+        raise ValueError("El registro de generación contiene informes de presupuesto no válidos.")
+    if "resumen_presupuesto" not in selection:
+        selection["resumen_presupuesto"] = False
+    elif not isinstance(selection["resumen_presupuesto"], bool):
+        raise ValueError("El registro de generación contiene una opción de resumen no válida.")
     return selection
 
 
@@ -462,6 +480,27 @@ def _insert_catalog_contents(
     )
 
 
+def _write_document_index(
+    app, target: Path, title: str, entries: Sequence[tuple[str, Path]], settings,
+) -> None:
+    """Genera un índice ODT con enlaces relativos a los documentos de su carpeta."""
+    from odt_reports import _tag
+
+    document = _new_catalog_document(app, title, settings)
+    if not entries:
+        document.paragraph("NO SE HAN SELECCIONADO DOCUMENTOS.", "ReportBody")
+    for label, path in entries:
+        paragraph = ET.SubElement(document.body, _tag("text:p"), {
+            _tag("text:style-name"): "ReportBody",
+        })
+        link = ET.SubElement(paragraph, _tag("text:a"), {
+            _tag("xlink:href"): quote(path.name, safe=""),
+            _tag("xlink:type"): "simple",
+        })
+        link.text = label.upper()
+    document.write(target)
+
+
 def _write_catalog_document(
     app, target: Path, title: str, outline: object, settings, *,
     annex_number: int | None = None,
@@ -473,7 +512,10 @@ def _write_catalog_document(
         raise ValueError(f"El documento «{title}» no tiene un esquema válido.")
     document = _new_catalog_document(app, title, settings, annex_number=annex_number)
     styles = _catalog_heading_styles(document)
-    headings = [(1, section.strip()) for section in outline]
+    headings = [
+        (1, f"{index + 1}. {section.strip()}")
+        for index, section in enumerate(outline)
+    ]
     for index, (_, section) in enumerate(headings):
         document.heading(
             section, level=1, style=styles[1], bookmark=f"PPTPHeading{index}",
@@ -531,7 +573,6 @@ def _write_technical_sheet_annex(
         ("SERVICIO", variables["servicio"]),
         ("PRESUPUESTO DE EJECUCIÓN MATERIAL", pem if app.budget_items else ""),
         ("PRESUPUESTO BASE DE LICITACIÓN (IVA INCLUIDO)", total if app.budget_items else ""),
-        ("FECHA DE GENERACIÓN / ACTUALIZACIÓN", datetime.now().astimezone().strftime("%d/%m/%Y")),
     ]
     document = _new_catalog_document(app, title, settings, annex_number=annex_number)
     document.table(["FICHA TÉCNICA", ""], rows, ratios=[0.35, 0.65], tinted_rows=True)
@@ -554,7 +595,7 @@ def _write_memory_document(app, target: Path, sections: list[dict[str, object]],
         raise ValueError("Selecciona al menos una sección para generar la memoria.")
     styles = _catalog_heading_styles(document)
     headings = []
-    for section in sections:
+    for section_number, section in enumerate(sections, 1):
         title = str(section.get("title", "")).strip()
         outline = section.get("outline", [])
         if not title or not isinstance(outline, list) or any(
@@ -563,15 +604,17 @@ def _write_memory_document(app, target: Path, sections: list[dict[str, object]],
         ):
             raise ValueError("Una sección de la memoria no tiene un esquema válido.")
         document.heading(
-            title, level=1, style=styles[1], bookmark=f"PPTPHeading{len(headings)}",
+            f"{section_number}. {title}", level=1, style=styles[1],
+            bookmark=f"PPTPHeading{len(headings)}",
         )
-        headings.append((1, title))
-        for subsection in outline:
+        headings.append((1, f"{section_number}. {title}"))
+        for subsection_number, subsection in enumerate(outline, 1):
+            numbered_subsection = f"{section_number}.{subsection_number} {subsection.strip()}"
             document.heading(
-                subsection.strip(), level=2, style=styles[2],
+                numbered_subsection, level=2, style=styles[2],
                 bookmark=f"PPTPHeading{len(headings)}",
             )
-            headings.append((2, subsection.strip()))
+            headings.append((2, numbered_subsection))
             document.paragraph("", "ReportBody")
     _insert_catalog_contents(document, headings, styles)
     document.write(target)
@@ -587,6 +630,8 @@ def generate_project_package(
     memory_documents: list[dict[str, object]] | None = None,
     include_pptp: bool = False,
     include_budget: bool = False,
+    include_budget_summary: bool = False,
+    budget_reports: Sequence[str] | None = None,
     destination: Path | None = None,
     selection: Mapping[str, object] | None = None,
 ) -> tuple[Path, int]:
@@ -623,9 +668,26 @@ def generate_project_package(
             saved_selection = dict(selection)
             saved_selection["nombre_maestro"] = master_name
             saved_selection = _validate_saved_selection(saved_selection)
+        from budget_reports import REPORT_NAMES
+
+        if budget_reports is None:
+            selected_budget_reports = list(REPORT_NAMES) if include_budget else []
+        else:
+            selected_budget_reports = list(budget_reports)
+            if (
+                any(
+                    not isinstance(report, str) or report not in REPORT_NAMES
+                    for report in selected_budget_reports
+                )
+                or len(set(selected_budget_reports)) != len(selected_budget_reports)
+            ):
+                raise ValueError("La selección contiene informes de presupuesto no válidos.")
         master_relative = Path(TECHNICAL_DOCUMENTS_FOLDER) / master_name
         memory_documents = memory_documents or []
-        if not annexes and not memory_documents and not plans and not include_pptp and not include_budget:
+        if (
+            not annexes and not memory_documents and not plans and not include_pptp
+            and not selected_budget_reports and not include_budget_summary
+        ):
             raise ValueError(
                 "Selecciona al menos un apartado de memoria, anejo, plano o documento generado por la aplicación."
             )
@@ -638,14 +700,19 @@ def generate_project_package(
         ]
         author = app.report_settings.document_author
         entries = [{"text": "DOCUMENTO Nº 1. MEMORIA Y ANEJOS.", "style": "P18"}]
-        traceability: list[tuple[str, str, str, str, str, str]] = [
-            ("MAESTRO", master_name, "", author, "", ""),
+        traceability: list[TraceabilityRow] = [
+            ("MAESTRO", master_name, "", author, "", "", ""),
         ]
         linked_documents: list[Path] = []
+        doc01_index_items: list[tuple[str, Path]] = []
         tool_annexes: dict[str, dict[str, str]] = {}
         plan_directories: list[Path] = []
         plan_files: list[Path] = []
         plan_pdfs: list[Path] = []
+        budget_summary_relative = (
+            Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[3]
+            / f"{_safe_component('Presupuesto resumen')}.odt"
+        )
 
         with tempfile.TemporaryDirectory(prefix=".estructura_documental_", dir=root) as temporary:
             stage = Path(temporary)
@@ -670,6 +737,7 @@ def generate_project_package(
                         app, stage / memory_relative, memory_documents, settings,
                     )
                     linked_documents.append(memory_relative)
+                    doc01_index_items.append((MEMORY_DOCUMENT_TITLE, memory_relative))
                     entries.append({
                         "text": f"{MEMORY_DOCUMENT_TITLE.upper()}.",
                         "style": "P15",
@@ -677,10 +745,17 @@ def generate_project_package(
                     })
                     traceability.append((
                         "DOC01-M01", MEMORY_DOCUMENT_TITLE, "", author, "", "",
+                        _master_href(memory_relative),
                     ))
                 else:
                     entries.append({
                         "text": f"{MEMORY_DOCUMENT_TITLE.upper()}.", "style": "P15",
+                    })
+                if include_budget_summary:
+                    entries.append({
+                        "text": "RESUMEN DEL PRESUPUESTO.",
+                        "style": "P15",
+                        "href": _master_href(budget_summary_relative),
                     })
 
                 annex_number = 0
@@ -732,7 +807,26 @@ def generate_project_package(
                     })
                     traceability.append((
                         f"DOC01-A{annex_number:02}", title, "", author, "", "",
+                        _master_href(relative),
                     ))
+                    doc01_index_items.append((title, relative))
+
+                doc01_index_title = "ÍNDICE DEL DOCUMENTO Nº 1. MEMORIA Y ANEJOS"
+                doc01_index_relative = (
+                    Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[0]
+                    / f"{_safe_component(doc01_index_title)}.odt"
+                )
+                _write_document_index(
+                    app, stage / doc01_index_relative, doc01_index_title,
+                    doc01_index_items, settings,
+                )
+                linked_documents.append(doc01_index_relative)
+                doc01_index_href = _master_href(doc01_index_relative)
+                entries[0]["href"] = doc01_index_href
+                traceability.append((
+                    "DOC01-IND", doc01_index_title, "", author, "", "",
+                    doc01_index_href,
+                ))
 
                 plan_titles = [str(plan.get("title", "")).strip() for plan in plans]
                 for index, title in enumerate(plan_titles, 1):
@@ -799,6 +893,7 @@ def generate_project_package(
                     )
                     traceability.append((
                         f"DOC02-P{index:02}", document_title, "", author, "", "",
+                        _master_href(pdf_relative),
                     ))
 
                 pptp_relative = None
@@ -808,12 +903,12 @@ def generate_project_package(
                     )
                     _write_catalog_document(
                         app, stage / pptp_relative, "Pliego de Prescripciones Técnicas Particulares",
-                        [child.title for child in CATALOG[2].children], settings,
+                        [], settings,
                     )
                     linked_documents.append(pptp_relative)
                     traceability.append((
                         "DOC03", "DOCUMENTO Nº 3. PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES.",
-                        "", author, "", "",
+                        "", author, "", "", _master_href(pptp_relative),
                     ))
                 entries.append({
                     "text": "DOCUMENTO Nº 3. PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES.",
@@ -821,22 +916,47 @@ def generate_project_package(
                     **({"href": _master_href(pptp_relative)} if pptp_relative else {}),
                 })
 
-                entries.append({"text": "DOCUMENTO Nº 4. PRESUPUESTO.", "style": "P21"})
-                if include_budget:
-                    from budget_reports import REPORT_NAMES
-
-                    for index, report in enumerate(REPORT_NAMES, 1):
-                        filename = _safe_component(report) + ".odt"
-                        relative = Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[3] / filename
-                        _write_catalog_document(app, stage / relative, report, [], settings)
-                        linked_documents.append(relative)
+                doc04_entry = {"text": "DOCUMENTO Nº 4. PRESUPUESTO.", "style": "P21"}
+                entries.append(doc04_entry)
+                summary_report = "Presupuesto resumen"
+                if include_budget_summary and summary_report not in REPORT_NAMES:
+                    raise ValueError("No se encuentra el informe de resumen del presupuesto.")
+                reports_to_create = list(selected_budget_reports)
+                if include_budget_summary and summary_report not in reports_to_create:
+                    reports_to_create.append(summary_report)
+                doc04_index_items: list[tuple[str, Path]] = []
+                for report in reports_to_create:
+                    report_number = REPORT_NAMES.index(report) + 1
+                    filename = _safe_component(report) + ".odt"
+                    relative = Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[3] / filename
+                    _write_catalog_document(app, stage / relative, report, [], settings)
+                    linked_documents.append(relative)
+                    doc04_index_items.append((report.upper(), relative))
+                    if report in selected_budget_reports:
                         entries.append({
                             "text": report.upper(), "style": "P20",
                             "href": _master_href(relative),
                         })
-                        traceability.append((
-                            f"DOC04-{index:02}", report.upper(), "", author, "", "",
-                        ))
+                    traceability.append((
+                        f"DOC04-{report_number:02}", report.upper(), "", author, "", "",
+                        _master_href(relative),
+                    ))
+                doc04_index_title = "ÍNDICE DEL DOCUMENTO Nº 4. PRESUPUESTO"
+                doc04_index_relative = (
+                    Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[3]
+                    / f"{_safe_component(doc04_index_title)}.odt"
+                )
+                _write_document_index(
+                    app, stage / doc04_index_relative, doc04_index_title,
+                    doc04_index_items, settings,
+                )
+                linked_documents.append(doc04_index_relative)
+                doc04_index_href = _master_href(doc04_index_relative)
+                doc04_entry["href"] = doc04_index_href
+                traceability.append((
+                    "DOC04-IND", doc04_index_title, "", author, "", "",
+                    doc04_index_href,
+                ))
             finally:
                 settings.output_format = original_format
                 settings.template_path = original_template_path

@@ -44,6 +44,7 @@ QUALITY_ASSURANCE_NUMBER = "17"
 DOCUMENTATION_ANNEX_NUMBER = "21"
 PHOTOGRAPHIC_ANNEX_NUMBER = "22"
 TECHNICAL_SHEET_ANNEX_NUMBER = "23"
+BUDGET_SUMMARY_KEY = "budget_summary"
 DOCUMENTATION_PROCEDURE_FIELDS = (
     "Ficheros editables e intercambio (BC3, DWG/DXF/SHP, IFC)",
     "Autorizaciones Sectoriales Previas",
@@ -64,9 +65,11 @@ CATALOG = (
             _template("06", "Clasificación del contratista", "Aplicabilidad", "Grupo, subgrupo y categoría, si procede"),
             _template("07", "Declaración de obra completa", "Alcance funcional", "Justificación y declaración, si procede"),
             _template("08", "Propuesta de fórmula de revisión de precios", "Aplicabilidad", "Fórmula propuesta y justificación"),
-            _external("Resumen del presupuesto", _REPORTS),
+            Entry("Resumen del presupuesto", BUDGET_SUMMARY_KEY, external=_REPORTS),
         )),
         Entry("1.2. Anejos a la Memoria", "02 Anejos", children=(
+            Entry("Reportaje fotográfico", PHOTOGRAPHIC_ANNEX_NUMBER),
+            Entry("Ficha técnica de la obra", TECHNICAL_SHEET_ANNEX_NUMBER),
             _template("01", "Cartografía y Topografía", "Sistema de referencia y fuentes", "Levantamiento y validación"),
             _template("02", "Geología y Geotecnia", "Campaña y terreno", "Parámetros y recomendaciones"),
             _template("03", "Climatología e Hidrología", "Datos climáticos", "Cuencas y caudales de cálculo"),
@@ -75,14 +78,12 @@ CATALOG = (
             _template("06", "Movimiento de Tierras y Compensación", "Mediciones y materiales", "Balance, acopios y destinos"),
             _template("07", "Geotecnia Vial y Dimensionamiento de Firmes y Pavimentos", "Explanada y tráfico de diseño", "Secciones y dimensionamiento"),
             _template("08", "Cálculo de Estructuras y Obras de Fábrica", "Hipótesis, materiales y acciones", "Modelo, comprobaciones y resultados"),
-            Entry("Redes de Servicios Urbanos", "09 Redes", children=(
-                _template("01", "Abastecimiento de agua potable y red contra incendios", "Demandas y presiones", "Trazado y comprobaciones"),
-                _template("02", "Saneamiento y depuración", "Caudales y vertidos", "Trazado, dimensionamiento y tratamiento"),
-                _template("03", "Red de Baja y Media Tensión", "Potencias y suministro", "Trazado, protecciones y comprobaciones"),
-                _template("04", "Alumbrado público y eficiencia energética", "Niveles de servicio", "Implantación y comprobaciones energéticas"),
-                _template("05", "Telecomunicaciones y canalizaciones de fibra óptica", "Operadores y previsión de demanda", "Trazado, registros y cruces"),
-                _template("06", "Red de gas canalizado y riego", "Red de gas y requisitos del operador", "Red de riego y dimensionamiento"),
-            )),
+            _template("01", "Abastecimiento de agua potable y red contra incendios", "Demandas y presiones", "Trazado y comprobaciones"),
+            _template("02", "Saneamiento y depuración", "Caudales y vertidos", "Trazado, dimensionamiento y tratamiento"),
+            _template("03", "Red de Baja y Media Tensión", "Potencias y suministro", "Trazado, protecciones y comprobaciones"),
+            _template("04", "Alumbrado público y eficiencia energética", "Niveles de servicio", "Implantación y comprobaciones energéticas"),
+            _template("05", "Telecomunicaciones y canalizaciones de fibra óptica", "Operadores y previsión de demanda", "Trazado, registros y cruces"),
+            _template("06", "Red de gas canalizado y riego", "Red de gas y requisitos del operador", "Red de riego y dimensionamiento"),
             _template("10", "Servicios Afectados y Reposiciones", "Inventario y titulares", "Afecciones, coordinación y reposiciones"),
             _template("11", "Señalización, Balizamiento y Defensas", "Criterios e inventario", "Implantación y justificación"),
             _template("12", "Accesibilidad y Supresión de Barreras Arquitectónicas", "Itinerarios y condicionantes", "Comprobaciones y medidas correctoras"),
@@ -102,8 +103,6 @@ CATALOG = (
                 DOCUMENTATION_ANNEX_NUMBER,
                 children=tuple(Entry(title) for title in DOCUMENTATION_PROCEDURE_FIELDS),
             ),
-            Entry("Reportaje fotográfico", PHOTOGRAPHIC_ANNEX_NUMBER),
-            Entry("Ficha técnica de la obra", TECHNICAL_SHEET_ANNEX_NUMBER),
         )),
     )),
     Entry("DOCUMENTO N.º 2: PLANOS", external=_PLANS, children=tuple(
@@ -118,23 +117,8 @@ CATALOG = (
         ), 1)
     )),
     Entry("DOCUMENTO N.º 3: PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES (PPTP)",
-          external="Herramientas → PPTP.", children=tuple(
-        Entry(title) for title in (
-            "Capítulo I: Disposiciones Generales", "Capítulo II: Condiciones que deben reunir los Materiales",
-            "Capítulo III: Ejecución de las Obras", "Capítulo IV: Medición y Abono de las Obras",
-            "Capítulo V: Disposiciones Varias",
-        )
-    )),
-    Entry("DOCUMENTO N.º 4: PRESUPUESTO", external=_REPORTS, children=(
-        Entry("Mediciones"), Entry("Cuadro de Precios n.º 1"), Entry("Cuadro de Precios n.º 2"),
-        Entry("Presupuestos Parciales"), Entry("Presupuesto General (Resumen)", children=tuple(
-            Entry(title) for title in (
-                "Presupuesto de Ejecución Material (PEM)", "Gastos Generales (GG)", "Beneficio Industrial (BI)",
-                "Presupuesto de Ejecución por Contrata sin IVA", "IVA", "Presupuesto Base de Licitación (PBL)",
-                "Valor Estimado del Contrato (VEC) y Presupuesto para Conocimiento de la Administración",
-            )
-        )),
-    )),
+          external="Herramientas → PPTP."),
+    Entry("DOCUMENTO N.º 4: PRESUPUESTO", external=_REPORTS),
 )
 
 

@@ -1,4 +1,5 @@
 """Personaliza los ODT y prepara el documento maestro de LibreOffice."""
+from collections.abc import Sequence
 from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
@@ -16,12 +17,16 @@ from tools._shared.document_layout import (
     add_odt_blue_table_cells, add_odt_blue_table_headers, add_odt_contents_styles,
     style_odt_blue_table, table_labels,
 )
-from tools._shared.document_pending import LIBRARY_NAME, SCRIPT_URI, macro_entries
+from tools._shared.document_pending import LIBRARY_NAME, macro_entries
 
 MASTER_NAME = "Documento maestro.odm"
 _MASTER_MIME = "application/vnd.oasis.opendocument.text-master"
 MASTER_TEMPLATE = Path(__file__).with_name("plantillas") / "maestro" / "plantilla.odt"
 MASTER_LOGO = MASTER_TEMPLATE.with_name("logo.jpg")
+TraceabilityRow = (
+    tuple[str, str, str, str, str, str]
+    | tuple[str, str, str, str, str, str, str]
+)
 
 
 def _master_link(path: Path) -> str:
@@ -266,7 +271,7 @@ def _is_traceability_header(row) -> bool:
 
 
 def _fill_traceability(
-    root, rows: list[tuple[str, str, str, str, str, str]], *,
+    root, rows: Sequence[TraceabilityRow], *,
     introduction: str = DOCUMENT_CONTROL_TEXT,
 ) -> None:
     """Genera las seis columnas sin depender de filas de ejemplo de la plantilla."""
@@ -288,7 +293,7 @@ def _fill_traceability(
         _tag("table:name"): "ProjectTraceabilityTable",
         _tag("table:style-name"): "ProjectTraceabilityTable",
     })
-    for index, width in enumerate((14, 36, 14, 12, 14, 10)):
+    for index, width in enumerate((14, 42, 11, 12, 11, 10)):
         name = f"ProjectTraceabilityColumn{index}"
         column_style = ET.SubElement(automatic, _tag("style:style"), {
             _tag("style:name"): name, _tag("style:family"): "table-column",
@@ -300,14 +305,27 @@ def _fill_traceability(
     header = ET.SubElement(table, _tag("table:table-header-rows"))
     headers = ("CÓDIGO", "DOCUMENTO", "FECHA EDICIÓN", "EDITADO", "FECHA COMPROBACIÓN", "VALIDADO")
     for index, values in enumerate([headers, *rows]):
-        if len(values) != len(headers):
-            raise ValueError("Cada fila de trazabilidad debe contener seis columnas.")
+        row_values = tuple(values)
+        expected_lengths = (
+            {len(headers)} if index == 0 else {len(headers), len(headers) + 1}
+        )
+        if len(row_values) not in expected_lengths:
+            raise ValueError(
+                "Cada fila de trazabilidad debe contener seis columnas y, opcionalmente, un vínculo.",
+            )
+        document_href = row_values[6] if index and len(row_values) == len(headers) + 1 else ""
         row = ET.SubElement(header if index == 0 else table, _tag("table:table-row"))
-        for value in values:
+        for column, value in enumerate(row_values[:len(headers)]):
             cell = ET.SubElement(row, _tag("table:table-cell"), {_tag("office:value-type"): "string"})
-            ET.SubElement(cell, _tag("text:p"), {
+            paragraph = ET.SubElement(cell, _tag("text:p"), {
                 _tag("text:style-name"): "TableHeader" if index == 0 else "ProjectTraceabilityText",
-            }).text = value
+            })
+            if index and column == 1:
+                value = value.upper()
+            _set_paragraph_text(
+                paragraph, value,
+                document_href if index and column == 1 else "",
+            )
     paragraph = ET.Element(_tag("text:p"), {
         _tag("text:style-name"): "ProjectTraceabilityIntroduction",
     })
@@ -345,7 +363,11 @@ def _style_traceability(root, text_styles=None) -> None:
     style_odt_blue_table(table, "Traceability")
     for row in table.iter(_tag("table:table-row")):
         role = "table_header" if _is_traceability_header(row) else "table"
-        fields = {"font": "Arial Narrow", **(text_styles or {}).get(role, {})}
+        fields = {
+            **(text_styles or {}).get(role, {}),
+            "font": "Arial Narrow",
+            "size": 10,
+        }
         style_odt_paragraphs(row, automatic, {role: fields}, _tag, lambda _element: role)
 
 
@@ -415,6 +437,33 @@ def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
             name = style.get(_tag("style:parent-style-name"))
         return None
 
+    def empty_page_break(paragraph):
+        """Detecta un párrafo vacío de salto de página redundante antes de la trazabilidad."""
+        if paragraph.tag != _tag("text:p") or "".join(paragraph.itertext()).strip():
+            return False
+        if any(
+            node.tag != _tag("text:soft-page-break")
+            for node in paragraph.iter()
+            if node is not paragraph
+        ):
+            return False
+        breaks = {"before": None, "after": None}
+        name = paragraph.get(_tag("text:style-name"), "")
+        visited = set()
+        while name in paragraph_styles and name not in visited:
+            visited.add(name)
+            style = paragraph_styles[name]
+            properties = style.find(_tag("style:paragraph-properties"))
+            if properties is not None:
+                for position in breaks:
+                    value = properties.get(_tag(f"fo:break-{position}"))
+                    if breaks[position] is None and value is not None:
+                        breaks[position] = value
+            name = style.get(_tag("style:parent-style-name"))
+        return "page" in breaks.values() or paragraph.find(
+            _tag("text:soft-page-break")
+        ) is not None
+
     children = list(body)
     headings = {
         title: next((
@@ -427,6 +476,11 @@ def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
         )
     }
     trace_heading, index_heading = headings.values()
+    if trace_heading is not None:
+        trace_position = list(body).index(trace_heading)
+        if trace_position and empty_page_break(body[trace_position - 1]):
+            body.remove(body[trace_position - 1])
+            children = list(body)
     old_table = next((
         child for child in children if child.tag == _tag("table:table")
         and any(_is_traceability_header(row) for row in child.iter(_tag("table:table-row")))
@@ -870,10 +924,6 @@ def _append_index_and_sections(
         body.insert(insertion, paragraph)
         insertion += 1
 
-    launcher = ET.Element(_tag("text:p"))
-    _set_paragraph_text(launcher, "Revisar pendientes del proyecto", SCRIPT_URI)
-    body.insert(insertion, launcher)
-
     known_styles = root.find(_tag("office:automatic-styles"))
     for index, path in enumerate(links, 1):
         section = ET.Element(_tag("text:section"), {
@@ -988,7 +1038,7 @@ def write_project_master(
     *,
     fields: dict[str, str],
     index_entries: list[dict[str, str]],
-    traceability: list[tuple[str, str, str, str, str, str]],
+    traceability: Sequence[TraceabilityRow],
     links: list[Path],
     folder: Path,
     text_styles=None,
