@@ -164,6 +164,48 @@ def budget_concept_icon(widget: QWidget, kind: str) -> QIcon:
     return QIcon(pixmap)
 
 
+def budget_add_icon(widget: QWidget, kind: str) -> QIcon:
+    """Dibuja el tipo de concepto y un signo de alta más claro."""
+    pixmap = QPixmap(32, 32)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    color = widget.palette().color(QPalette.ColorRole.WindowText)
+    accent = QColor(
+        (color.red() + 255) // 2,
+        (color.green() + 255) // 2,
+        (color.blue() + 255) // 2,
+    )
+    with QPainter(pixmap) as painter:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if kind in {"chapter", "0"}:
+            painter.drawPixmap(QRectF(1, 1, 23, 23), budget_concept_icon(widget, kind).pixmap(32, 32), QRectF(0, 0, 32, 32))
+        else:
+            painter.setPen(QPen(color, 2))
+            if kind == "1":
+                painter.drawEllipse(QRectF(8, 2, 8, 8))
+                painter.drawLine(QLineF(12, 10, 12, 20))
+                painter.drawLine(QLineF(5, 14, 19, 14))
+                painter.drawLine(QLineF(12, 20, 7, 24))
+                painter.drawLine(QLineF(12, 20, 17, 24))
+            elif kind == "2":
+                painter.drawRect(QRectF(3, 10, 17, 8))
+                painter.drawRect(QRectF(8, 5, 8, 5))
+                painter.drawEllipse(QRectF(4, 18, 5, 5))
+                painter.drawEllipse(QRectF(15, 18, 5, 5))
+            elif kind == "3":
+                painter.drawRect(QRectF(3, 5, 17, 17))
+                painter.drawLine(QLineF(3, 10, 20, 10))
+                painter.drawLine(QLineF(11, 5, 11, 10))
+            else:
+                painter.drawEllipse(QRectF(3, 3, 18, 18))
+                painter.drawLine(QLineF(7, 15, 17, 9))
+                painter.drawEllipse(QRectF(6, 7, 3, 3))
+                painter.drawEllipse(QRectF(15, 14, 3, 3))
+        painter.setPen(QPen(accent, 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(QLineF(20, 26, 30, 26))
+        painter.drawLine(QLineF(25, 21, 25, 31))
+    return QIcon(pixmap)
+
+
 def search_icon(widget: QWidget) -> QIcon:
     """Dibuja una lupa con el color de texto del menú."""
     pixmap = QPixmap(32, 32)
@@ -315,8 +357,8 @@ def decorate_widget(widget: QWidget) -> None:
     for button in widget.findChildren(QToolButton):
         if button.objectName() in {"budgetLevelMode", "referenceLevelMode"}:
             button.setIcon(budget_tree_icon(button))
-        elif button.objectName() == "addBudgetButton":
-            button.setIcon(budget_insert_icon(app))
+        elif button.property("budgetAddKind"):
+            button.setIcon(budget_add_icon(button, str(button.property("budgetAddKind"))))
     for button in widget.findChildren(QPushButton):
         source = button.property("sourceButtonText") or translate(button.text(), "es")
         normalized = _key(source)

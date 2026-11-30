@@ -341,7 +341,15 @@ En un presupuesto editable, haz doble clic en la columna **Texto** de un capítu
 subcapítulo o partida para modificar ese texto en la propia tabla sin cambiar su
 código. Confirma con **Intro** o cancela con **Escape**. El botón **Editar** sigue
 abriendo el formulario completo de la partida o del capítulo.
-En la barra principal, el botón **+** ofrece **Nuevo capítulo** y **Nueva partida**.
+En la barra principal hay botones independientes para añadir capítulo o
+subcapítulo, partida, mano de obra, maquinaria, material y otros recursos.
+Al seleccionar un capítulo, su botón crea un subcapítulo, que se conserva
+aunque no tenga partidas; sin un capítulo seleccionado crea un capítulo.
+Los recursos se añaden a la descomposición de la partida seleccionada y su
+coste recalcula el precio directo y los costes indirectos. Si la partida tenía
+un precio sin descomposición, se solicita confirmación antes de sustituirlo.
+**Otros** permite elegir entre auxiliar y porcentual; el porcentaje se calcula
+sobre los recursos anteriores y requiere que exista al menos uno.
 También puedes añadir o eliminar elementos con el botón derecho sobre una fila;
 una partida nueva se inserta después de la partida seleccionada.
 

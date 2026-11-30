@@ -379,6 +379,7 @@ class CollaborativeProjectStore:
         chapter_order = []
         chapter_titles = {}
         chapter_ids = {}
+        subchapters = {}
         seen_chapter_ids: set[str] = set()
         used_files = {
             self.manifest_path,
@@ -401,6 +402,25 @@ class CollaborativeProjectStore:
             chapter_order.append(code)
             chapter_titles[code] = str(data.get("title", ""))
             chapter_ids[code] = chapter_id
+            entries = data.get("subchapters", [])
+            if not isinstance(entries, list) or any(
+                not isinstance(entry, dict)
+                or not isinstance(entry.get("code"), str)
+                or not entry["code"]
+                or not isinstance(entry.get("title"), str)
+                for entry in entries
+            ):
+                raise ValueError(f"Subcapítulos inválidos en {path.name}")
+            subchapters[code] = [entry["code"] for entry in entries]
+            for entry in entries:
+                chapter_titles[entry["code"]] = entry["title"]
+            subchapter_titles = data.get("subchapter_titles", {})
+            if not isinstance(subchapter_titles, dict) or any(
+                not isinstance(key, str) or not isinstance(value, str)
+                for key, value in subchapter_titles.items()
+            ):
+                raise ValueError(f"Títulos de subcapítulos inválidos en {path.name}")
+            chapter_titles.update(subchapter_titles)
             for item_id in data["item_ids"]:
                 if not isinstance(item_id, str):
                     raise ValueError(f"UUID de partida inválido en {path.name}")
@@ -418,6 +438,7 @@ class CollaborativeProjectStore:
             "order": chapter_order,
             "titles": chapter_titles,
             "ids": chapter_ids,
+            "subchapters": subchapters,
         }
         for state_key, parts in self.TOOL_FILES.items():
             path = self.root.joinpath(*parts)
@@ -475,6 +496,16 @@ class CollaborativeProjectStore:
                 "title": payload["chapters"]["titles"].get(code, code),
                 "position": chapter_position,
                 "item_ids": members,
+                "subchapters": [
+                    {"code": subcode, "title": payload["chapters"]["titles"].get(subcode, subcode)}
+                    for subcode in payload["chapters"].get("subchapters", {}).get(code, [])
+                ],
+                "subchapter_titles": {
+                    item["subchapter"]: payload["chapters"]["titles"][item["subchapter"]]
+                    for item in payload["items"]
+                    if item["chapter"] == code and item.get("subchapter")
+                    and item["subchapter"] in payload["chapters"]["titles"]
+                },
             }
         for item in payload["items"]:
             item_id = str(item["storage_id"])

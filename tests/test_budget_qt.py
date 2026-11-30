@@ -27,6 +27,7 @@ from PySide6.QtTest import QTest
 import qt_app
 from budget_core import Bc3Dataset, Concept
 from budget_core import ProjectItem
+from budget_project import read_project, write_project
 from budget_qt_settings import SettingsDialog
 from budget_qt_window import BudgetMainWindow
 from budget_reference_cache import load_reference_copy, reference_cache_path
@@ -3108,38 +3109,32 @@ class BudgetQtWindowTests(unittest.TestCase):
                     self.assertNotEqual(image, save)
 
     def test_budget_toolbar_separates_creation_from_reference_copy(self) -> None:
-        """El botón más crea capítulos o partidas y la flecha copia referencias."""
+        """Cada tipo tiene un botón propio y la referencia conserva su flecha."""
         with tempfile.TemporaryDirectory() as directory, patch(
             "budget_qt_window.user_data_directory", return_value=Path(directory)
         ):
             window = BudgetMainWindow()
             try:
-                button = window.findChild(QToolButton, "addBudgetButton")
-                self.assertIsNotNone(button)
-                self.assertEqual(button.popupMode(), QToolButton.ToolButtonPopupMode.InstantPopup)
-                self.assertFalse(button.icon().isNull())
-                actions = button.menu().actions()
-                self.assertEqual([action.text() for action in actions], ["Nuevo capítulo", "Nueva partida"])
-                self.assertFalse(actions[0].icon().isNull())
-                self.assertFalse(actions[1].icon().isNull())
-                self.assertNotEqual(
-                    actions[0].icon().pixmap(24, 24).toImage(),
-                    actions[1].icon().pixmap(24, 24).toImage(),
-                )
+                buttons = [
+                    window.findChild(QToolButton, f"addBudget_{kind}")
+                    for kind in ("chapter", "0", "1", "2", "3", "other")
+                ]
+                self.assertTrue(all(button is not None and not button.icon().isNull() for button in buttons))
                 apply_theme(self.application, "light")
-                button.menu().aboutToShow.emit()
-                light = [action.icon().pixmap(24, 24).toImage() for action in actions]
+                light = [button.icon().pixmap(24, 24).toImage() for button in buttons]
+                for index, image in enumerate(light):
+                    self.assertTrue(all(image != other for other in light[index + 1:]))
                 apply_theme(self.application, "dark")
-                button.menu().aboutToShow.emit()
-                for action, light_icon in zip(actions, light, strict=True):
-                    self.assertNotEqual(action.icon().pixmap(24, 24).toImage(), light_icon)
+                for button, light_icon in zip(buttons, light, strict=True):
+                    self.assertNotEqual(button.icon().pixmap(24, 24).toImage(), light_icon)
                 with patch.object(window, "_add_chapter_after") as chapter, patch.object(
                     window, "_add_manual_item_at"
-                ) as item:
-                    actions[0].trigger()
-                    actions[1].trigger()
+                ) as item, patch.object(window, "add_resource") as resource:
+                    for button in buttons:
+                        button.click()
                     chapter.assert_called_once_with(None)
                     item.assert_called_once_with(None, None, None)
+                    self.assertEqual([call.args[0] for call in resource.call_args_list], ["1", "2", "3", "other"])
                 copy_action = next(
                     action for action in window._budget_toolbar.actions()
                     if action.text() == "← Añadir referencia"
@@ -3154,20 +3149,221 @@ class BudgetQtWindowTests(unittest.TestCase):
                     arrow.pixmap(24, 24).toImage(),
                 )
                 self.assertNotEqual(
-                    button.icon().pixmap(24, 24).toImage(),
+                    buttons[0].icon().pixmap(24, 24).toImage(),
                     copy_action.icon().pixmap(24, 24).toImage(),
                 )
                 with patch.object(QMessageBox, "information") as information:
                     copy_action.trigger()
                     self.assertIn("Sin selección", information.call_args.args)
                 window._set_certification_read_only(True)
-                self.assertFalse(button.isEnabled())
+                self.assertTrue(all(not button.isEnabled() for button in buttons))
             finally:
                 window.close()
                 window.deleteLater()
                 self.application.sendPostedEvents(None, QEvent.Type.DeferredDelete)
                 self.application.processEvents()
                 apply_theme(self.application, "system")
+
+    def test_create_empty_subchapter_and_undo(self) -> None:
+        """Un subcapítulo vacío aparece, se serializa y se puede deshacer."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                window.chapter_order = ["01#"]
+                window._reset_history()
+                window.refresh_budget_tree()
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0))
+                with patch("budget_qt_window.QInputDialog.getText", side_effect=[
+                    ("01.1", True), ("Tierras", True),
+                ]):
+                    window.add_chapter()
+                self.assertEqual(window.subchapters, {"01#": ["01.1#"]})
+                self.assertEqual(window.budget_tree.topLevelItem(0).child(0).text(2), "Tierras")
+                self.assertEqual(window._project_payload()["chapters"]["subchapters"], window.subchapters)
+                path = Path(directory) / "proyecto.json"
+                write_project(path, window._project_payload())
+                loaded = read_project(path, ReportSettings())
+                self.assertEqual(loaded.subchapters, window.subchapters)
+                self.assertEqual(loaded.chapter_titles["01.1#"], "Tierras")
+                window.undo_last_action()
+                self.assertEqual(window.subchapters, {})
+                self.assertEqual(window.budget_tree.topLevelItem(0).childCount(), 0)
+            finally:
+                window.is_dirty = False
+                window.close()
+
+    def test_empty_subchapter_follows_chapter_rename_and_deletion(self) -> None:
+        """Mantiene la estructura al renombrar y la elimina con su capítulo."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                window.chapter_order = ["01#"]
+                window.chapter_titles = {"01#": "Capítulo", "SUB#": "Subcapítulo"}
+                window.subchapters = {"01#": ["SUB#"]}
+                window.chapter_ids = {"01#": "a" * 32}
+                window.refresh_budget_tree()
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0))
+                with patch("PySide6.QtWidgets.QInputDialog.getText", side_effect=[
+                    ("02#", True), ("Renombrado", True),
+                ]):
+                    window.rename_chapter()
+                self.assertEqual(window.subchapters, {"02#": ["SUB#"]})
+                self.assertEqual(window.chapter_ids, {"02#": "a" * 32})
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0))
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                    window.delete_selection()
+                self.assertEqual(window.subchapters, {})
+                self.assertNotIn("SUB#", window.chapter_titles)
+            finally:
+                window.is_dirty = False
+                window.close()
+
+    def test_resource_creation_rejects_missing_base_and_preserves_price_on_cancel(self) -> None:
+        """Cancelar o pedir un porcentaje sin base no cambia datos y libera el bloqueo."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                item = ProjectItem("P", "01#", "ud", "Partida", unit_price=50)
+                window.budget_items = [item]
+                window.chapter_order = ["01#"]
+                window.refresh_budget_tree()
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0).child(0))
+                with patch.object(window, "_release_item_lock") as release, patch.object(
+                    QMessageBox, "warning"
+                ) as warning, patch("budget_qt_window.QInputDialog.getItem", return_value=("Porcentual", True)):
+                    window.add_resource("other")
+                    warning.assert_called_once()
+                    release.assert_called_once_with(item.storage_id)
+                with patch("budget_qt_window.ResourceEditor") as editor, patch.object(
+                    QMessageBox, "question", return_value=QMessageBox.StandardButton.No
+                ), patch.object(window, "_release_item_lock") as release:
+                    form = editor.return_value
+                    form.exec.return_value = QDialog.DialogCode.Accepted
+                    form.code.text.return_value = "M1"
+                    form.unit.text.return_value = "ud"
+                    form.summary.text.return_value = "Material"
+                    window.add_resource("3")
+                    release.assert_called_once_with(item.storage_id)
+                self.assertEqual(item.unit_price, 50)
+                self.assertEqual(item.decomposition, [])
+            finally:
+                window.is_dirty = False
+                window.close()
+
+    def test_resource_types_are_saved_in_decomposition(self) -> None:
+        """Los cuatro tipos directos conservan su clasificación y sus importes."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                item = ProjectItem("P", "01#", "ud", "Partida")
+                window.budget_items = [item]
+                window.chapter_order = ["01#"]
+                window.refresh_budget_tree()
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0).child(0))
+                with patch("budget_qt_window.ResourceEditor") as editor, patch(
+                    "budget_qt_window.QInputDialog.getItem", return_value=("Auxiliar", True)
+                ):
+                    form = editor.return_value
+                    form.exec.return_value = QDialog.DialogCode.Accepted
+                    form.unit.text.return_value = "ud"
+                    form.summary.text.return_value = "Recurso"
+                    form.quantity.value.return_value = 2
+                    form.price.value.return_value = 3
+                    for kind in ("1", "2", "3", "other"):
+                        form.code.text.return_value = f"R{kind}"
+                        window.add_resource(kind)
+                self.assertEqual(list(item.component_types.values()), ["1", "2", "3", "aux"])
+                self.assertEqual(item.unit_price, 24)
+                path = Path(directory) / "recursos.json"
+                write_project(path, window._project_payload())
+                loaded = read_project(path, ReportSettings()).items[0]
+                self.assertEqual(loaded.decomposition, item.decomposition)
+                self.assertEqual(loaded.component_types, item.component_types)
+                self.assertEqual(loaded.component_concepts, item.component_concepts)
+            finally:
+                window.is_dirty = False
+                window.close()
+
+    def test_resource_creation_does_not_replace_unresolved_decomposition(self) -> None:
+        """No modifica el precio cuando faltan precios de recursos existentes."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                item = ProjectItem("P", "01#", "ud", "Partida", unit_price=50,
+                                   decomposition=[("DESCONOCIDO", 1)])
+                window.budget_items = [item]
+                window.chapter_order = ["01#"]
+                window.refresh_budget_tree()
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0).child(0))
+                with patch("budget_qt_window.ResourceEditor") as editor, patch.object(
+                    QMessageBox, "warning"
+                ) as warning:
+                    form = editor.return_value
+                    form.exec.return_value = QDialog.DialogCode.Accepted
+                    form.code.text.return_value = "M1"
+                    form.unit.text.return_value = "ud"
+                    form.summary.text.return_value = "Material"
+                    form.quantity.value.return_value = 1
+                    form.price.value.return_value = 10
+                    window.add_resource("3")
+                    self.assertIn("DESCONOCIDO", warning.call_args.args[2])
+                self.assertEqual(item.unit_price, 50)
+                self.assertEqual(item.decomposition, [("DESCONOCIDO", 1)])
+            finally:
+                window.is_dirty = False
+                window.close()
+
+    def test_add_resources_recalculates_percentages_and_undo(self) -> None:
+        """Recalcula por línea, aplica indirectos y conserva el historial."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                item = ProjectItem("P", "01#", "ud", "Partida", unit_price=50)
+                window.budget_items = [item]
+                window.chapter_order = ["01#"]
+                window.report_settings.indirect_costs = 10
+                item.set_indirect_costs(10)
+                window.refresh_budget_tree()
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0).child(0))
+                window._reset_history()
+                with patch("budget_qt_window.ResourceEditor") as editor, patch.object(
+                    QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes
+                ) as confirmation:
+                    form = editor.return_value
+                    form.exec.return_value = QDialog.DialogCode.Accepted
+                    form.code.text.return_value = "MO1"
+                    form.unit.text.return_value = "h"
+                    form.summary.text.return_value = "Operario"
+                    form.quantity.value.return_value = 2
+                    form.price.value.return_value = 10
+                    window.add_resource("1")
+                    confirmation.assert_called_once()
+                    self.assertEqual(item.unit_price, 22)
+                    form.code.text.return_value = "%AUX"
+                    form.summary.text.return_value = "Medios auxiliares"
+                    form.quantity.value.return_value = 5
+                    with patch("budget_qt_window.QInputDialog.getItem", return_value=("Porcentual", True)):
+                        window.add_resource("other")
+                self.assertEqual(item.unit_price, 23.1)
+                self.assertEqual(item.decomposition, [("MO1", 2), ("%AUX", 0.05)])
+                window.undo_last_action()
+                self.assertEqual(window.budget_items[0].unit_price, 22)
+                self.assertEqual(window.budget_items[0].decomposition, [("MO1", 2)])
+            finally:
+                window.is_dirty = False
+                window.close()
 
     def test_theme_ignores_destroyed_widget_in_deferred_decoration(self) -> None:
         """No accede al objeto Qt si desaparece antes de ejecutar el temporizador."""

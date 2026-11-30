@@ -44,6 +44,7 @@ class ProjectDocument:
     quality_assurance: dict
     missing_source: Path | None = None
     chapter_ids: dict[str, str] | None = None
+    subchapters: dict[str, list[str]] | None = None
 
 
 def item_from_data(data: dict) -> ProjectItem:
@@ -173,6 +174,7 @@ def build_project_payload(state: Any) -> dict:
             "order": state.chapter_order,
             "titles": state.chapter_titles,
             "ids": getattr(state, "chapter_ids", {}),
+            "subchapters": getattr(state, "subchapters", {}),
         },
         "planning": state.planning_state,
         "invoicing": state.invoicing_state,
@@ -332,6 +334,16 @@ def decode_project_payload(
                 chapter_titles.setdefault(code, concept.summary)
     title = payload.get("title")
     chapter_ids = chapters.get("ids", {}) if isinstance(chapters, dict) else {}
+    subchapters = chapters.get("subchapters", {}) if isinstance(chapters, dict) else {}
+    if not isinstance(subchapters, dict) or any(
+        not isinstance(code, str) or not isinstance(entries, list)
+        or any(not isinstance(entry, str) or not entry for entry in entries)
+        or len(entries) != len(set(entries))
+        for code, entries in subchapters.items()
+    ):
+        raise ValueError("La estructura de subcapítulos no es válida.")
+    if any(code not in chapter_order for code in subchapters):
+        raise ValueError("Hay subcapítulos asociados a un capítulo inexistente.")
     return ProjectDocument(
         items=items,
         chapter_order=chapter_order,
@@ -353,6 +365,7 @@ def decode_project_payload(
             if isinstance(chapter_ids, dict)
             else {}
         ),
+        subchapters=subchapters,
     )
 
 

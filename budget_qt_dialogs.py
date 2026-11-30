@@ -71,6 +71,42 @@ class ItemEditor(QDialog):
         }
 
 
+class ResourceEditor(QDialog):
+    """Recoge los datos de un recurso de una partida."""
+
+    def __init__(self, parent: QWidget, kind: str) -> None:
+        """Prepara los campos del recurso o del porcentaje."""
+        super().__init__(parent)
+        self.setWindowTitle("Añadir recurso")
+        self.setMinimumWidth(460)
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        self.code = QLineEdit("%" if kind == "%" else "")
+        self.unit = QLineEdit("%" if kind == "%" else ("h" if kind in {"1", "2"} else "ud"))
+        self.summary = QLineEdit()
+        self.quantity = QDoubleSpinBox()
+        self.quantity.setRange(0, 1_000_000_000)
+        self.quantity.setDecimals(4)
+        self.quantity.setValue(1)
+        self.price = QDoubleSpinBox()
+        self.price.setRange(0, 1_000_000_000)
+        self.price.setDecimals(4)
+        for label, field in (
+            ("Código", self.code), ("Unidad", self.unit), ("Resumen", self.summary),
+            ("Porcentaje" if kind == "%" else "Cantidad", self.quantity),
+        ):
+            form.addRow(label, field)
+        if kind != "%":
+            form.addRow("Precio", self.price)
+        else:
+            self.unit.setReadOnly(True)
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+
 class MeasurementEditor(QDialog):
     """Formulario de una línea de medición."""
 

@@ -51,7 +51,7 @@ from PySide6.QtWidgets import (
 )
 
 
-from budget_qt_dialogs import ItemEditor, MeasurementEditor
+from budget_qt_dialogs import ItemEditor, MeasurementEditor, ResourceEditor
 from qt_localization import document_save_initial_path, get_document_save_path
 from PySide6.QtWidgets import QTreeWidgetItemIterator
 from app_paths import application_directory, user_data_directory
@@ -90,8 +90,7 @@ from tools._shared.budget_sources import matches_tool_chapter
 from budget_qt_theme import (
     THEMES,
     apply_theme,
-    budget_concept_icon,
-    budget_insert_icon,
+    budget_add_icon,
     budget_tree_icon,
     information_icon,
     search_icon,
@@ -284,6 +283,7 @@ class BudgetMainWindow(QMainWindow):
         self.chapter_order: list[str] = []
         self.chapter_titles: dict[str, str] = {}
         self.chapter_ids: dict[str, str] = {}
+        self.subchapters: dict[str, list[str]] = {}
         self.planning_state: dict = {}
         self.invoicing_state: dict = {}
         self.rcd_state: dict = {}
@@ -652,27 +652,21 @@ class BudgetMainWindow(QMainWindow):
         for tool in self.tools_by_name.values():
             if tool.install_toolbar_qt is not None:
                 tool.install_toolbar_qt(self, toolbar)
-        add_button = QToolButton(toolbar)
-        add_button.setObjectName("addBudgetButton")
-        add_button.setText("Añadir")
-        add_button.setToolTip("Añadir capítulo o partida")
-        add_button.setIcon(budget_insert_icon(QApplication.instance()))
-        add_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        add_menu = QMenu(add_button)
-        chapter_action = self._action("Nuevo capítulo", self.add_chapter)
-        item_action = self._action("Nueva partida", self.add_manual_item)
-        add_menu.addAction(chapter_action)
-        add_menu.addAction(item_action)
-
-        def update_concept_icons() -> None:
-            """Adapta los símbolos del presupuesto al color actual del menú."""
-            chapter_action.setIcon(budget_concept_icon(add_menu, "chapter"))
-            item_action.setIcon(budget_concept_icon(add_menu, "0"))
-
-        add_menu.aboutToShow.connect(update_concept_icons)
-        update_concept_icons()
-        add_button.setMenu(add_menu)
-        toolbar.addWidget(add_button)
+        for kind, label, callback in (
+            ("chapter", "Añadir capítulo o subcapítulo", self.add_chapter),
+            ("0", "Añadir partida", self.add_manual_item),
+            ("1", "Añadir mano de obra", lambda: self.add_resource("1")),
+            ("2", "Añadir maquinaria", lambda: self.add_resource("2")),
+            ("3", "Añadir material", lambda: self.add_resource("3")),
+            ("other", "Añadir otros", lambda: self.add_resource("other")),
+        ):
+            action = self._action(label, callback)
+            toolbar.addAction(action)
+            button = toolbar.widgetForAction(action)
+            if button is not None:
+                button.setObjectName(f"addBudget_{kind}")
+                button.setProperty("budgetAddKind", kind)
+                action.setIcon(budget_add_icon(button, kind))
         toolbar.addAction("Eliminar", self.delete_selection)
         reference_action = self._action("← Añadir referencia", self.add_selected_reference)
         reference_action.setIcon(QIcon.fromTheme(
@@ -971,6 +965,7 @@ class BudgetMainWindow(QMainWindow):
             "order": self.chapter_order,
             "titles": self.chapter_titles,
             "chapter_ids": self.chapter_ids,
+            "subchapters": self.subchapters,
             "planning": self.planning_state,
             "invoicing": self.invoicing_state,
             "rcds": self.rcd_state,
@@ -1020,6 +1015,7 @@ class BudgetMainWindow(QMainWindow):
         self.chapter_order = state["order"]
         self.chapter_titles = state["titles"]
         self.chapter_ids = state.get("chapter_ids", {})
+        self.subchapters = state.get("subchapters", {})
         self.planning_state = state["planning"]
         self.invoicing_state = state["invoicing"]
         self.rcd_state = state["rcds"]
@@ -1055,6 +1051,7 @@ class BudgetMainWindow(QMainWindow):
         self.chapter_order = []
         self.chapter_titles = {}
         self.chapter_ids = {}
+        self.subchapters = {}
         self.project_title = title.strip() or "Nuevo proyecto"
         self.project_path = None
         self._stop_collaboration()
@@ -1163,6 +1160,7 @@ class BudgetMainWindow(QMainWindow):
             self.budget_items = dataset.to_project_items()
             self.chapter_order = list(dict.fromkeys(item.chapter for item in self.budget_items))
             self.chapter_ids = {}
+            self.subchapters = {}
             self.chapter_titles = {
                 code: concept.summary
                 for code, concept in dataset.concepts.items()
@@ -1215,6 +1213,7 @@ class BudgetMainWindow(QMainWindow):
             if is_chapter_code(code) and not code.endswith("##")
         }
         self.chapter_ids = {}
+        self.subchapters = {}
         self.project_path = None
         self.source_budget_path = None
         details = f"n.º {dataset.certification_number or '?'}"
@@ -2063,6 +2062,22 @@ class BudgetMainWindow(QMainWindow):
             self.budget_tree.addTopLevelItem(branch)
             chapter_items[chapter] = branch
             subchapter_items[chapter] = {}
+            for subchapter in self.subchapters.get(chapter, []):
+                if term and term not in f"{subchapter} {self.chapter_titles.get(subchapter, '')}".lower():
+                    continue
+                subbranch = QTreeWidgetItem((
+                    format_chapter_code(subchapter), CONCEPT_TYPES["chapter"],
+                    self.chapter_titles.get(subchapter, subchapter), "",
+                    self._format_currency(sum(
+                        candidate.import_total for candidate in self.budget_items
+                        if candidate.chapter == chapter and candidate.subchapter == subchapter
+                    )),
+                ))
+                subbranch.setData(0, ROW_KIND, "subchapter")
+                subbranch.setData(0, ROW_DATA, subchapter)
+                subbranch.setExpanded(True)
+                branch.addChild(subbranch)
+                subchapter_items[chapter][subchapter] = subbranch
         for index, item in enumerate(self.budget_items):
             self._ensure_chapter(item.chapter)
             if item.chapter not in chapter_items:
@@ -2075,6 +2090,7 @@ class BudgetMainWindow(QMainWindow):
                 branch.setExpanded(True)
                 self.budget_tree.addTopLevelItem(branch)
                 chapter_items[item.chapter] = branch
+                subchapter_items[item.chapter] = {}
             own_text = f"{item.code} {item.summary} {item.text} {item.chapter}".lower()
             dataset = self._component_dataset(item)
             resources = (
@@ -2295,8 +2311,36 @@ class BudgetMainWindow(QMainWindow):
             self._mark_dirty()
 
     def add_chapter(self) -> None:
-        """Solicita el código y nombre de un capítulo nuevo."""
+        """Crea un subcapítulo en el capítulo seleccionado o un capítulo nuevo."""
+        row = self.budget_tree.currentItem()
+        if row is not None and row.data(0, ROW_KIND) == "chapter":
+            self._add_subchapter(str(row.data(0, ROW_DATA)))
+            return
         self._add_chapter_after(None)
+
+    def _add_subchapter(self, chapter: str) -> None:
+        """Crea un subcapítulo persistente, incluso si todavía no tiene partidas."""
+        code, accepted = QInputDialog.getText(self, "Añadir subcapítulo", "Código del subcapítulo:")
+        if not accepted:
+            return
+        code = code.strip()
+        if code and not code.endswith("#"):
+            code += "#"
+        used = set(self.chapter_order) | set(self.chapter_titles)
+        used.update(item.subchapter for item in self.budget_items)
+        used.update(code for entries in self.subchapters.values() for code in entries)
+        if not code or code in used:
+            QMessageBox.warning(self, "Código inválido", "Indica un código nuevo para el subcapítulo.")
+            return
+        title, accepted = QInputDialog.getText(
+            self, "Añadir subcapítulo", "Nombre del subcapítulo:", text=format_chapter_code(code)
+        )
+        if not accepted or not title.strip():
+            return
+        self.subchapters.setdefault(chapter, []).append(code)
+        self.chapter_titles[code] = title.strip()
+        self.refresh_budget_tree()
+        self._mark_dirty()
 
     def _add_chapter_after(self, chapter: str | None) -> None:
         """Crea un capítulo después del seleccionado o al final."""
@@ -2311,8 +2355,10 @@ class BudgetMainWindow(QMainWindow):
         if not code:
             QMessageBox.warning(self, "Código requerido", "Indica un código para el capítulo.")
             return
-        if code in self.chapter_order:
-            QMessageBox.warning(self, "Capítulo existente", "Ese capítulo ya existe.")
+        if code in self.chapter_order or any(
+            code in entries for entries in self.subchapters.values()
+        ) or any(item.subchapter == code for item in self.budget_items):
+            QMessageBox.warning(self, "Capítulo existente", "Ese código ya existe.")
             return
         title, accepted = QInputDialog.getText(
             self, "Añadir capítulo", "Nombre del capítulo:", text=format_chapter_code(code)
@@ -2329,7 +2375,78 @@ class BudgetMainWindow(QMainWindow):
 
     def add_manual_item(self) -> None:
         """Abre el formulario para una partida manual."""
-        self._add_manual_item_at(None, None, None)
+        row = self.budget_tree.currentItem()
+        if row is not None and self._budget_row_location(row) is not None:
+            self._context_add_item()
+        else:
+            self._add_manual_item_at(None, None, None)
+
+    def add_resource(self, kind: str) -> None:
+        """Añade un recurso a la descomposición y recalcula el precio directo."""
+        if self.certification_read_only:
+            return
+        index = self.selected_budget_index
+        if index is None or not 0 <= index < len(self.budget_items):
+            QMessageBox.information(self, "Sin selección", "Selecciona una partida.")
+            return
+        item = self.budget_items[index]
+        if not self._acquire_item_lock(item):
+            return
+        try:
+            if kind == "other":
+                choice, accepted = QInputDialog.getItem(
+                    self, "Añadir otros", "Tipo:", ("Auxiliar", "Porcentual"), 0, False
+                )
+                if not accepted:
+                    return
+                kind = "aux" if choice == "Auxiliar" else "%"
+            if kind == "%" and not any("%" not in code for code, _ in item.decomposition):
+                QMessageBox.warning(self, "Sin base", "Añade primero un recurso sobre el que calcular el porcentaje.")
+                return
+            editor = ResourceEditor(self, kind)
+            if editor.exec() != QDialog.DialogCode.Accepted:
+                return
+            code = editor.code.text().strip()
+            summary = editor.summary.text().strip()
+            if not code or not summary or not editor.unit.text().strip() or (kind == "%") != ("%" in code):
+                QMessageBox.warning(self, "Datos inválidos", "Indica código, unidad y resumen; solo los porcentajes deben llevar % en el código.")
+                return
+            if any(existing == code for existing, _ in item.decomposition):
+                QMessageBox.warning(self, "Código existente", "Ese recurso ya está en la descomposición.")
+                return
+            direct = item.unit_price if item.direct_unit_price is None else item.direct_unit_price
+            if not item.decomposition and direct and QMessageBox.question(
+                self, "Sustituir precio",
+                "El precio directo actual será sustituido por el coste de los recursos. ¿Continuar?",
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            candidate = deepcopy(item)
+            quantity = editor.quantity.value() / 100 if kind == "%" else editor.quantity.value()
+            concept = Concept(code, editor.unit.text().strip(), summary, editor.price.value(), kind)
+            candidate.decomposition.append((code, quantity))
+            candidate.component_concepts[code] = concept
+            candidate.component_types[code] = kind
+            candidate.component_prices[code] = concept.price
+            try:
+                rows = candidate.cost_components(self._component_dataset(item), reconcile=False)
+            except ValueError as error:
+                QMessageBox.warning(self, "Descomposición incompleta", str(error))
+                return
+            total = sum(
+                (Decimal(str(q)) * Decimal(str(price))).quantize(Decimal("0.01"), rounding="ROUND_HALF_UP")
+                for _, q, price in rows
+            )
+            item.decomposition = candidate.decomposition
+            item.component_concepts = candidate.component_concepts
+            item.component_types = candidate.component_types
+            item.component_prices = candidate.component_prices
+            item.set_indirect_costs(self.report_settings.indirect_costs, float(total))
+            self.refresh_budget_tree()
+            self._select_budget_item(index)
+            self._show_item_details(item)
+            self._mark_dirty()
+        finally:
+            self._release_item_lock(item.storage_id)
 
     def _add_manual_item_at(
         self, chapter: str | None, subchapter: str | None, position: int | None
@@ -2452,9 +2569,11 @@ class BudgetMainWindow(QMainWindow):
             item for item in self.budget_items
             if (item.chapter, item.subchapter) != (chapter, subchapter)
         ]
+        if chapter in self.subchapters and subchapter in self.subchapters[chapter]:
+            self.subchapters[chapter].remove(subchapter)
         if subchapter not in self.chapter_order and not any(
             item.subchapter == subchapter for item in self.budget_items
-        ):
+        ) and not any(subchapter in entries for entries in self.subchapters.values()):
             self.chapter_titles.pop(subchapter, None)
         self._clear_budget_selection()
         self.refresh_budget_tree()
@@ -2548,7 +2667,11 @@ class BudgetMainWindow(QMainWindow):
         code = code.strip()
         if not code.endswith("#"):
             code += "#"
-        if code != chapter and code in self.chapter_order:
+        if code != chapter and (
+            code in self.chapter_order
+            or any(code in entries for entries in self.subchapters.values())
+            or any(item.subchapter == code for item in self.budget_items)
+        ):
             QMessageBox.warning(self, "Capítulo existente", "Ya existe ese código.")
             return
         title, accepted = QInputDialog.getText(
@@ -2558,6 +2681,10 @@ class BudgetMainWindow(QMainWindow):
             return
         position = self.chapter_order.index(chapter)
         self.chapter_order[position] = code
+        if chapter in self.chapter_ids:
+            self.chapter_ids[code] = self.chapter_ids.pop(chapter)
+        if chapter in self.subchapters:
+            self.subchapters[code] = self.subchapters.pop(chapter)
         for item in self.budget_items:
             if item.chapter == chapter:
                 item.chapter = code
@@ -2579,6 +2706,12 @@ class BudgetMainWindow(QMainWindow):
                 return
             self.budget_items = [item for item in self.budget_items if item.chapter != chapter]
             self.chapter_order.remove(chapter)
+            self.chapter_ids.pop(chapter, None)
+            for subchapter in self.subchapters.pop(chapter, []):
+                if not any(item.subchapter == subchapter for item in self.budget_items) and not any(
+                    subchapter in entries for entries in self.subchapters.values()
+                ):
+                    self.chapter_titles.pop(subchapter, None)
             self.chapter_titles.pop(chapter, None)
             self.selected_chapter = None
         elif self.selected_budget_index is not None:
@@ -2800,6 +2933,7 @@ class BudgetMainWindow(QMainWindow):
         self.project_store = None
         self._stop_collaboration()
         self.chapter_ids = document.chapter_ids or {}
+        self.subchapters = document.subchapters or {}
         self.source_budget_path = document.source_budget_path
         self.project_title = document.title
         self.planning_state = document.planning
@@ -2873,6 +3007,7 @@ class BudgetMainWindow(QMainWindow):
         self.chapter_order = document.chapter_order
         self.chapter_titles = document.chapter_titles
         self.chapter_ids = document.chapter_ids or {}
+        self.subchapters = document.subchapters or {}
         self.report_settings = document.settings
         self.source_budget_path = document.source_budget_path
         self.project_title = document.title
@@ -3082,6 +3217,7 @@ class BudgetMainWindow(QMainWindow):
                 self.chapter_order = merged.chapter_order
                 self.chapter_titles = merged.chapter_titles
                 self.chapter_ids = merged.chapter_ids or {}
+                self.subchapters = merged.subchapters or {}
                 self.planning_state = merged.planning
                 self.invoicing_state = merged.invoicing
                 self.rcd_state = merged.rcds

@@ -71,6 +71,25 @@ class CollaborativeStorageTests(unittest.TestCase):
             window.close()
             self.application.processEvents()
 
+    def test_empty_subchapters_and_titles_roundtrip(self) -> None:
+        """El formato dividido conserva subcapítulos vacíos y títulos de los ocupados."""
+        with tempfile.TemporaryDirectory() as directory:
+            window = self.make_window()
+            try:
+                window.subchapters = {"01#": ["VACIO#"]}
+                window.chapter_titles.update({"VACIO#": "Vacío", "OCUPADO#": "Ocupado"})
+                window.budget_items[0].subchapter = "OCUPADO#"
+                store = CollaborativeProjectStore.create_from_payload(
+                    Path(directory) / "obra", window, ReportSettings()
+                )
+                loaded = store.load()
+                self.assertEqual(loaded.subchapters, {"01#": ["VACIO#"]})
+                self.assertEqual(loaded.chapter_titles["VACIO#"], "Vacío")
+                self.assertEqual(loaded.chapter_titles["OCUPADO#"], "Ocupado")
+            finally:
+                window.is_dirty = False
+                window.close()
+
     def test_external_item_change_blocks_stale_save(self) -> None:
         """Un colaborador no sobrescribe una partida cambiada desde su lectura."""
         with tempfile.TemporaryDirectory() as directory:
