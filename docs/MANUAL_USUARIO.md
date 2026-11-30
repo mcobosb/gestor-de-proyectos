@@ -357,7 +357,7 @@ El panel de referencias tiene el mismo botón de navegación por niveles. En la
 vista completa, haz doble clic en una rama para desplegarla o contraerla; el
 doble clic en una partida la añade al presupuesto. En la vista por niveles,
 el doble clic abre el siguiente nivel y la flecha de regreso vuelve al anterior.
-Usa **← Añadir referencia** para copiar una partida o un capítulo seleccionado.
+Usa **Añadir referencia** para copiar una partida o un capítulo seleccionado.
 Los anchos de todas las columnas de referencias se pueden ajustar manualmente.
 
 Al crear, duplicar o incorporar partidas desde una base de referencia o un

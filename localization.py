@@ -84,7 +84,7 @@ _TEXT = {
     "Nueva partida": ("New item", "Nouveau poste"),
     "Nuevo capítulo": ("New chapter", "Nouveau chapitre"),
     "Subir": ("Move up", "Monter"),
-    "← Añadir referencia": ("← Add reference", "← Ajouter la référence"),
+    "Añadir referencia": ("Add reference", "Ajouter la référence"),
     "Resumen de la actuación": ("Work summary", "Résumé des travaux"),
     "Se toma inicialmente del resumen guardado en PPTP; puedes editarlo aquí.": (
         "Initially taken from the summary saved in PPTP; you can edit it here.",

@@ -3137,8 +3137,15 @@ class BudgetQtWindowTests(unittest.TestCase):
                     self.assertEqual([call.args[0] for call in resource.call_args_list], ["1", "2", "3", "other"])
                 copy_action = next(
                     action for action in window._budget_toolbar.actions()
-                    if action.text() == "← Añadir referencia"
+                    if action.text() == "Añadir referencia"
                 )
+                actions = window._budget_toolbar.actions()
+                last_creation = actions.index(buttons[-1].defaultAction())
+                self.assertEqual(
+                    [action.text() for action in actions[last_creation + 1:last_creation + 5]],
+                    ["Editar", "Duplicar", "Eliminar", "Añadir referencia"],
+                )
+                self.assertEqual(window._budget_toolbar.widgetForAction(copy_action).toolTip(), "Añadir referencia")
                 self.assertFalse(copy_action.icon().isNull())
                 arrow = QIcon.fromTheme(
                     "go-previous",
