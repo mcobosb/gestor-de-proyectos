@@ -95,16 +95,26 @@ class NarrativeLayoutTests(unittest.TestCase):
             write_project_master(
                 None, master, fields={}, traceability=[], links=links,
                 index_entries=[
-                    {"text": "Documento 1", "href": "../indice-externo.odt",
-                     "page_href": _master_link(links[0])},
+                    {"text": "DOCUMENTO Nº 1. MEMORIA Y ANEJOS.", "style": "P18",
+                     "href": "../indice-externo.odt", "page_href": _master_link(links[0]),
+                     "cover": "1", "cover_at": "0"},
                     {"text": "Memoria", "href": _master_link(links[0])},
                     {"text": "Anejo 1", "href": _master_link(links[1]),
                      "annex_number": "1", "annex_title": "Primero"},
                     {"text": "Anejo 2", "href": _master_link(links[2]),
                      "annex_number": "2", "annex_title": "Segundo"},
+                    {"text": "DOCUMENTO Nº 2. PLANOS.", "style": "P21",
+                     "cover": "2", "cover_at": "3"},
+                    {"text": "DOCUMENTO Nº 3. PLIEGO.", "style": "P21",
+                     "cover": "3", "cover_at": "3"},
+                    {"text": "DOCUMENTO Nº 4. PRESUPUESTO.", "style": "P21",
+                     "cover": "4", "cover_at": "3"},
                 ],
                 folder=root, text_styles=settings.text_styles,
             )
+            _write_memory_document(app, root / "memoria-reemplazo.odt", [
+                {"title": "MEMORY_ONE", "outline": ["MEMORY_TWO", "MEMORY_NEW"]},
+            ], settings)
             expectations = root / "indices.json"
             expectations.write_text(json.dumps(expected), encoding="utf-8")
             try:
@@ -123,6 +133,13 @@ class NarrativeLayoutTests(unittest.TestCase):
                         f"{{ Stop-Process -Id {pid} -Force }}",
                     ], check=True, capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for phase in ("initial", "updated"):
+                text = "\n".join(
+                    page.extract_text()
+                    for page in PdfReader(root / f"maestro-{phase}.pdf").pages
+                )
+                self.assertEqual(text.splitlines().count("ÍNDICE"), 1)
+                self.assertEqual("MEMORY_NEW" in text, phase == "updated")
 
     def test_annex_contents_refresh_locally_with_real_pages_in_master(self):
         """Cada índice conserva sus títulos y páginas al actualizar un ODM conjunto."""
@@ -176,11 +193,18 @@ class NarrativeLayoutTests(unittest.TestCase):
                     _Block("heading", "SAFETY_TWO", 2),
                 ],
             ), [], [], "A4")
+            multi = _new_report("Varios índices", "Proyecto", settings)
+            multi.table_of_contents([(1, "MULTI_ONE")], name="MultiFirst")
+            multi.heading("MULTI_ONE", level=1)
+            multi.table_of_contents([(1, "MULTI_TWO")], name="MultiSecond")
+            multi.heading("MULTI_TWO", level=1)
+            multi.write(root / "varios.odt")
             master = root / "maestro.odm"
             write_project_master(
                 template, master, fields={}, index_entries=[], traceability=[],
                 links=[Path(name) for name in
-                       ("rcd.odt", "precios.odt", "calidad.odt", "pptp.odt", "seguridad.odt")],
+                       ("rcd.odt", "precios.odt", "calidad.odt", "pptp.odt", "seguridad.odt",
+                        "varios.odt")],
                 folder=root,
             )
             expectations = root / "indices.json"
@@ -201,6 +225,18 @@ class NarrativeLayoutTests(unittest.TestCase):
                         f"{{ Stop-Process -Id {pid} -Force }}",
                     ], check=True, capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            local_text = "\n".join(
+                page.extract_text() for page in PdfReader(root / "varios.pdf").pages
+            )
+            self.assertEqual(local_text.splitlines().count("ÍNDICE"), 2)
+            for phase in ("initial", "updated"):
+                text = "\n".join(
+                    page.extract_text()
+                    for page in PdfReader(root / f"maestro-{phase}.pdf").pages
+                )
+                self.assertEqual(text.splitlines().count("ÍNDICE"), 1)
+                self.assertEqual(text.count("MULTI_ONE"), 1)
+                self.assertEqual(text.count("MULTI_TWO"), 1)
 
     def test_rcd_prescriptions_and_reference_lists_are_justified(self):
         """Justifica los dos apartados y sus sublistas sin cambiar los demás."""

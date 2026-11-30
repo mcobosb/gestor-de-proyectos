@@ -20,7 +20,7 @@ from budget_project import atomic_json_write
 from document_styles import odt_typography
 from project_standards import document_control_text
 from tools._shared.document_layout import (
-    add_odt_blue_table_cells, add_odt_blue_table_headers, add_odt_narrative_styles,
+    add_odt_blue_table_cells, add_odt_blue_table_headers, add_odt_contents_styles, add_odt_narrative_styles,
     style_odt_blue_table,
     template_paragraph_styles,
 )
@@ -522,11 +522,12 @@ def _write_document_index(
     from odt_reports import _tag
 
     document = _new_catalog_document(app, title, settings)
+    add_odt_contents_styles(document, 1)
     if not entries:
         document.paragraph("NO SE HAN SELECCIONADO DOCUMENTOS.", "ReportBody")
     for label, path in entries:
         paragraph = ET.SubElement(document.body, _tag("text:p"), {
-            _tag("text:style-name"): "ReportBody",
+            _tag("text:style-name"): "PPTPContents1",
         })
         link = ET.SubElement(paragraph, _tag("text:a"), {
             _tag("xlink:href"): quote(path.name, safe=""),
@@ -739,14 +740,16 @@ def generate_project_package(
         ]
         author = app.report_settings.document_author
         entries = [{"text": "DOCUMENTO Nº 1. MEMORIA Y ANEJOS.", "style": "P18"}]
+        if memory_documents or annexes or include_budget_summary:
+            entries[0].update({"cover": "1", "cover_at": "0"})
         traceability: list[TraceabilityRow] = [
             ("MAESTRO", master_name, "", author, "", "", ""),
         ]
         linked_documents: list[Path] = []
-        standalone_indexes: set[Path] = set()
         doc01_index_items: list[tuple[str, Path]] = []
         tool_annexes: dict[str, dict[str, str]] = {}
-        plan_directories: list[Path] = []
+        plan_directory = Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[1] / "PLANOS"
+        budget_directory = Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[3] / "PRESUPUESTO"
         plan_files: list[Path] = []
         plan_pdfs: list[Path] = []
         budget_summary_relative = (
@@ -758,6 +761,8 @@ def generate_project_package(
             stage = Path(temporary)
             for relative in document_paths:
                 (stage / relative).mkdir(parents=True, exist_ok=True)
+            for relative in (plan_directory, budget_directory):
+                (stage / relative).mkdir()
 
             settings = app.report_settings
             original_format = settings.output_format
@@ -850,7 +855,7 @@ def generate_project_package(
                         "", author, "", "",
                         _master_href(relative),
                     ))
-                    doc01_index_items.append((title, relative))
+                    doc01_index_items.append((f"ANEJO Nº {annex_number}. {title}", relative))
 
                 doc01_index_title = "ÍNDICE DEL DOCUMENTO Nº 1. MEMORIA Y ANEJOS"
                 doc01_index_relative = (
@@ -862,15 +867,10 @@ def generate_project_package(
                     doc01_index_items, settings,
                 )
                 linked_documents.append(doc01_index_relative)
-                standalone_indexes.add(doc01_index_relative)
                 doc01_index_href = _master_href(doc01_index_relative)
                 entries[0]["href"] = doc01_index_href
                 if doc01_index_items:
                     entries[0]["page_href"] = _master_href(doc01_index_items[0][1])
-                traceability.append((
-                    "DOC01-IND", doc01_index_title, "", author, "", "",
-                    doc01_index_href,
-                ))
 
                 plan_titles = [_plan_title(str(plan.get("title", ""))) for plan in plans]
                 for index, title in enumerate(plan_titles, 1):
@@ -883,34 +883,20 @@ def generate_project_package(
                         Path(TECHNICAL_DOCUMENTS_FOLDER)
                         / DOCUMENT_FOLDERS[1] / "Planos.odt"
                     )
-                    _write_catalog_document(
-                        app,
-                        stage / plans_document_relative,
-                        "DOCUMENTO Nº 2: Planos",
-                        [
-                            f"PLANO Nº {index:02}. {title.upper()}"
-                            for index, title in enumerate(plan_titles, 1)
-                        ],
-                        settings,
-                    )
-                    linked_documents.append(plans_document_relative)
-                    standalone_indexes.add(plans_document_relative)
 
-                entries.append({
+                plans_entry = {
                     "text": "DOCUMENTO Nº 2. PLANOS.",
                     "style": "P21",
                     **(
                         {"href": _master_href(plans_document_relative)}
                         if plans_document_relative else {}
                     ),
-                })
+                }
+                if plan_titles:
+                    plans_entry["cover"] = "2"
+                entries.append(plans_entry)
+                plan_index_items: list[tuple[str, Path]] = []
                 for index, (plan, title) in enumerate(zip(plans, plan_titles), 1):
-                    folder_name = _safe_component(f"PLANO {index:02} - {title}")
-                    relative_dir = (
-                        Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[1] / folder_name
-                    )
-                    plan_directories.append(relative_dir)
-                    (stage / relative_dir).mkdir(parents=True, exist_ok=True)
                     pdf_relative = (
                         Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[1]
                         / (_safe_component(f"PLANO {index:02} - {title.upper()}") + ".pdf")
@@ -919,19 +905,27 @@ def generate_project_package(
                         stage / pdf_relative, f"PLANO Nº {index:02}. {title.upper()}",
                     )
                     plan_pdfs.append(pdf_relative)
+                    plan_index_items.append((f"PLANO Nº {index:02}. {title}", pdf_relative))
                     source_text = str(plan.get("file", "")).strip()
                     relative_file = None
                     if source_text:
                         source = Path(source_text).resolve(strict=True)
                         if not source.is_file():
                             raise ValueError(f"El archivo seleccionado para el plano no es un archivo: {source}")
-                        relative_file = relative_dir / source.name
+                        filename = source.name
+                        used = {path.name.casefold() for path in plan_files}
+                        suffix = 2
+                        while filename.casefold() in used:
+                            filename = f"{source.stem} ({suffix}){source.suffix}"
+                            suffix += 1
+                        relative_file = plan_directory / filename
                         shutil.copy2(source, stage / relative_file)
                         plan_files.append(relative_file)
                     entries.append({
                         "text": f"PLANO Nº {index:02}. {title.upper()}",
                         "style": "P20",
                         "href": _master_href(pdf_relative),
+                        "plan": str(index),
                     })
                     document_title = f"PLANO Nº {index:02} - {title}"
                     if relative_file:
@@ -940,6 +934,13 @@ def generate_project_package(
                         f"DOC02-P{index:02}", document_title, "", author, "", "",
                         _master_href(pdf_relative),
                     ))
+
+                if plans_document_relative is not None:
+                    _write_document_index(
+                        app, stage / plans_document_relative, "ÍNDICE DE PLANOS",
+                        plan_index_items, settings,
+                    )
+                    linked_documents.append(plans_document_relative)
 
                 pptp_relative = None
                 if include_pptp:
@@ -958,10 +959,13 @@ def generate_project_package(
                 entries.append({
                     "text": "DOCUMENTO Nº 3. PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES.",
                     "style": "P21",
+                    **({"cover": "3"} if include_pptp else {}),
                     **({"href": _master_href(pptp_relative)} if pptp_relative else {}),
                 })
 
                 doc04_entry = {"text": "DOCUMENTO Nº 4. PRESUPUESTO.", "style": "P21"}
+                if selected_budget_reports or include_budget_summary:
+                    doc04_entry["cover"] = "4"
                 entries.append(doc04_entry)
                 summary_report = "Presupuesto resumen"
                 if include_budget_summary and summary_report not in REPORT_NAMES:
@@ -996,15 +1000,10 @@ def generate_project_package(
                     doc04_index_items, settings,
                 )
                 linked_documents.append(doc04_index_relative)
-                standalone_indexes.add(doc04_index_relative)
                 doc04_index_href = _master_href(doc04_index_relative)
                 doc04_entry["href"] = doc04_index_href
                 if doc04_index_items:
                     doc04_entry["page_href"] = _master_href(doc04_index_items[0][1])
-                traceability.append((
-                    "DOC04-IND", doc04_index_title, "", author, "", "",
-                    doc04_index_href,
-                ))
             finally:
                 settings.output_format = original_format
                 settings.template_path = original_template_path
@@ -1017,10 +1016,28 @@ def generate_project_package(
                 Path(settings.master_logo_path)
                 if master_template is not None and settings.master_logo_path else None
             )
-            master_links = [
-                path.relative_to(Path(TECHNICAL_DOCUMENTS_FOLDER))
-                for path in linked_documents if path not in standalone_indexes
+            doc01_links = [
+                path for path in linked_documents
+                if path.parent == document_paths[0] and path != doc01_index_relative
             ]
+            doc04_links = [
+                path for path in linked_documents
+                if path.parent == document_paths[3] and path != doc04_index_relative
+            ]
+            groups = [
+                (entries[0], doc01_links),
+                (plans_entry, []),
+                (next(entry for entry in entries if entry.get("cover") == "3"), [pptp_relative])
+                if pptp_relative else (None, []),
+                (doc04_entry, doc04_links),
+            ]
+            master_links: list[Path] = []
+            for entry, paths in groups:
+                if entry is not None and "cover" in entry:
+                    entry["cover_at"] = str(len(master_links))
+                    master_links.extend(
+                        path.relative_to(Path(TECHNICAL_DOCUMENTS_FOLDER)) for path in paths
+                    )
             write_project_master(
                 master_template, stage / master_relative, fields=master_fields,
                 index_entries=entries, traceability=traceability,
@@ -1056,7 +1073,7 @@ def generate_project_package(
             installed_paths: list[Path] = []
             try:
                 for relative in (
-                    Path(TECHNICAL_DOCUMENTS_FOLDER), *document_paths, *plan_directories,
+                    Path(TECHNICAL_DOCUMENTS_FOLDER), *document_paths, plan_directory, budget_directory,
                 ):
                     destination = root / relative
                     if destination.exists() and not destination.resolve().is_relative_to(root):
@@ -1078,7 +1095,7 @@ def generate_project_package(
                     "maestro": master_relative.as_posix(),
                     "documentos": [path.as_posix() for path in linked_documents],
                     "anejos_generables": tool_annexes,
-                    "planos": [path.as_posix() for path in plan_directories],
+                    "planos": [plan_directory.as_posix()],
                     "archivos_plano": [path.as_posix() for path in plan_files],
                     "pdf_planos": [path.as_posix() for path in plan_pdfs],
                 }

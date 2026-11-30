@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -53,12 +54,30 @@ def check_master_page_references(document, count):
         assert int(field.getPresentation(False)) == cursor.Page, (name, field.getPresentation(False), cursor.Page)
 
 
+def check_document_cover_references(document):
+    """Comprueba las páginas del índice general y su orden tras actualizar vínculos."""
+    references = {
+        field.SourceName: field for field in document.TextFields
+        if field.supportsService("com.sun.star.text.TextField.GetReference")
+        and field.SourceName.startswith("ProjectMajorDocumentStart")
+    }
+    assert len(references) == 4, references
+    pages = []
+    for number in range(1, 5):
+        name = f"ProjectMajorDocumentStart{number}"
+        cursor = document.CurrentController.ViewCursor
+        cursor.gotoRange(document.Bookmarks.getByName(name).Anchor, False)
+        assert int(references[name].getPresentation(False)) == cursor.Page, name
+        pages.append(cursor.Page)
+    assert pages == sorted(set(pages)), pages
+
+
 def heading_format(document, title):
     """Obtiene el formato visible del encabezado, no de su entrada en el índice."""
     search = document.createSearchDescriptor()
     search.SearchString = title
     found = document.findAll(search)
-    assert found.Count >= 2, (title, found.Count)
+    assert found.Count >= 1, (title, found.Count)
     cursor = document.Text.createTextCursorByRange(found.getByIndex(found.Count - 1))
     return (cursor.CharFontName, cursor.CharHeight, cursor.CharWeight, cursor.ParaAdjust)
 
@@ -94,9 +113,19 @@ def check(target, expected):
             property_value("UpdateDocMode", 0),
         ))
         memory_format = None
-        if isinstance(expected, list):
+        standalone_indices = (
+            [("memoria.odt", expected[:1]), ("aneje1.odt", expected[1:2]),
+             ("aneje2.odt", expected[2:3])]
+            if isinstance(expected, list) else
+            [(filename, [expected[name]]) for filename, name in (
+                ("rcd.odt", "RcdContents"), ("precios.odt", "PricesContents"),
+                ("calidad.odt", "QualityContents"), ("pptp.odt", "PPTPContents"),
+                ("seguridad.odt", "ESSContents"),
+            )]
+        )
+        for filename, local_expected in standalone_indices:
             standalone = desktop.loadComponentFromURL(
-                (target.parent / "memoria.odt").as_uri(), "_blank", 0, (
+                (target.parent / filename).as_uri(), "_blank", 0, (
                     property_value("Hidden", True), property_value("MacroExecutionMode", 0),
                     property_value("UpdateDocMode", 0),
                 ),
@@ -106,54 +135,60 @@ def check(target, expected):
                     index.update()
                 standalone.TextFields.refresh()
                 standalone.refresh()
-                check_catalog_indices(standalone, expected[:1])
-                memory_format = heading_format(standalone, expected[0][0])
+                check_catalog_indices(standalone, local_expected)
+                if filename == "memoria.odt":
+                    memory_format = heading_format(standalone, expected[0][0])
             finally:
                 standalone.close(True)
-        check_catalog_indices(document, expected if isinstance(expected, list) else list(expected.values()))
+        if not isinstance(expected, list):
+            standalone = desktop.loadComponentFromURL(
+                (target.parent / "varios.odt").as_uri(), "_blank", 0, (
+                    property_value("Hidden", True), property_value("MacroExecutionMode", 0),
+                    property_value("UpdateDocMode", 0),
+                ),
+            )
+            try:
+                assert standalone.DocumentIndexes.Count == 2
+                standalone.storeToURL((target.parent / "varios.pdf").as_uri(), (
+                    property_value("FilterName", "writer_pdf_Export"),
+                    property_value("Overwrite", True),
+                ))
+            finally:
+                standalone.close(True)
         if isinstance(expected, list):
             assert heading_format(document, expected[0][0]) == memory_format
             check_master_page_references(document, len(expected))
+            check_document_cover_references(document)
         for refreshed in (False, True):
             if refreshed:
+                if isinstance(expected, list):
+                    shutil.copyfile(target.parent / "memoria-reemplazo.odt", target.parent / "memoria.odt")
                 document.updateLinks()
             for _ in range(2):
                 document.TextFields.refresh()
                 for index in document.DocumentIndexes:
                     index.update()
                 document.refresh()
-            document.storeToURL(target.with_suffix(".pdf").as_uri(), (
+            pdf = target.with_name(f"{target.stem}-{'updated' if refreshed else 'initial'}.pdf")
+            document.storeToURL(pdf.as_uri(), (
                 property_value("FilterName", "writer_globaldocument_pdf_Export"),
                 property_value("Overwrite", True),
             ))
-            if isinstance(expected, list):
-                check_catalog_indices(document, expected)
-                assert heading_format(document, expected[0][0]) == memory_format
-                check_master_page_references(document, len(expected))
-                continue
-            indices = {index.Name: index for index in document.DocumentIndexes}
-            assert set(indices) == set(expected), (set(indices), set(expected))
-            all_titles = {title for titles in expected.values() for title in titles}
-            pages = set()
-            for name, titles in expected.items():
-                index = indices[name]
-                contents = index.Anchor.String
-                assert not index.CreateFromOutline, name
-                for other in all_titles.difference(titles):
-                    assert other not in contents, (name, other, contents)
+            for titles in (expected if isinstance(expected, list) else expected.values()):
                 for title in titles:
-                    match = re.search(re.escape(title) + r"\s+(\d+)\b", contents)
-                    assert match, (name, title, contents)
                     search = document.createSearchDescriptor()
                     search.SearchString = title
                     found = document.findAll(search)
-                    assert found.Count >= 2, (title, found.Count)
-                    cursor = document.CurrentController.ViewCursor
-                    cursor.gotoRange(found.getByIndex(found.Count - 1), False)
-                    page = cursor.Page
-                    assert int(match[1]) == page, (title, match[1], page)
-                    pages.add(page)
-            assert len(pages) > 2 and max(pages) > 3, pages
+                    assert found.Count == 1, (title, found.Count)
+            if isinstance(expected, list) and refreshed:
+                search = document.createSearchDescriptor()
+                search.SearchString = "MEMORY_NEW"
+                assert document.findAll(search).Count == 1
+            if isinstance(expected, list):
+                assert heading_format(document, expected[0][0]) == memory_format
+                check_master_page_references(document, len(expected))
+                check_document_cover_references(document)
+                continue
             header_count = 0
             for table in document.TextTables:
                 if table.getCellByName("A1").String != "HEADER_PLAIN":
@@ -167,7 +202,7 @@ def check(target, expected):
                     assert cell.BackColor == 0x4472C4, cell.BackColor
                     header_count += 1
             assert header_count == 3, header_count
-            print(f"OK: {len(indices)} índices locales y páginas reales; vínculos actualizados={refreshed}.",
+            print(f"OK: índices locales ocultos; vínculos actualizados={refreshed}.",
                   flush=True)
     finally:
         if document is not None:

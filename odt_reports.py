@@ -29,6 +29,8 @@ from report_layout import (
 
 
 _ODF_MIMETYPE = "application/vnd.oasis.opendocument.text"
+_MASTER_INDEX_FIELD = "ProjectMasterHideLocalIndexes"
+_WRITER_NAMESPACE = "http://openoffice.org/2004/writer"
 _NAMESPACES = {
     "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
     "style": "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
@@ -463,6 +465,36 @@ class _OdtReport:
         if self.layout:
             style_odt_tree(self.content_root, self.layout.text_styles, _tag)
         content_root = self.content_root
+        indices = [child for child in self.body if child.tag == _tag("text:table-of-content")]
+        if indices:
+            content_root.set("xmlns:ooow", _WRITER_NAMESPACE)
+            declarations = self.body.find(_tag("text:user-field-decls"))
+            if declarations is None:
+                declarations = ET.Element(_tag("text:user-field-decls"))
+                self.body.insert(0, declarations)
+            ET.SubElement(declarations, _tag("text:user-field-decl"), {
+                _tag("text:name"): _MASTER_INDEX_FIELD,
+                _tag("office:value-type"): "float",
+                _tag("office:value"): "0",
+            })
+            for index, toc in enumerate(indices, 1):
+                position = list(self.body).index(toc)
+                self.body.remove(toc)
+                section = ET.Element(_tag("text:section"), {
+                    _tag("text:name"): f"ProjectLocalIndex{index}",
+                    _tag("text:condition"): f"ooow:{_MASTER_INDEX_FIELD} EQ 1",
+                    _tag("text:display"): "condition",
+                    _tag("text:is-hidden"): "false",
+                })
+                section.append(toc)
+                children = list(self.body)
+                if position < len(children) and (
+                    children[position].tag == _tag("text:p")
+                    and children[position].get(_tag("text:style-name")) == "PPTPContentsBreak"
+                ):
+                    section.append(children[position])
+                    self.body.remove(children[position])
+                self.body.insert(position, section)
         bookmarks = {
             name: f"{self._bookmark_namespace}_{name}"
             for node in content_root.iter(_tag("text:bookmark"))

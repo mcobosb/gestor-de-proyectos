@@ -5,11 +5,11 @@ from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import BinaryIO
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from odt_reports import _tag
+from odt_reports import _MASTER_INDEX_FIELD, _WRITER_NAMESPACE, _tag
 from document_styles import style_odt_paragraphs, style_odt_tree, style_role
 from report_layout import replace_template_fields
 from project_standards import DOCUMENT_CONTROL_TEXT
@@ -921,7 +921,11 @@ def _append_index_and_sections(
             )
         else:
             _set_paragraph_text(paragraph, entry["text"], entry.get("href", ""))
-        target = targets.get(entry.get("page_href", entry.get("href")))
+        target = (
+            f"ProjectMajorDocumentStart{entry['cover']}" if "cover" in entry
+            else f"ProjectPlanStart{entry['plan']}" if "plan" in entry
+            else targets.get(entry.get("page_href", entry.get("href")))
+        )
         if target is not None:
             ET.SubElement(paragraph, _tag("text:tab"))
             link = ET.SubElement(paragraph, _tag("text:a"), {
@@ -968,12 +972,145 @@ def _append_index_and_sections(
                     style for style in typography
                     if style.get(_tag("style:name")) not in known
                 )
-        section.extend(deepcopy(list(linked_body)))
+        cached_body = deepcopy(list(linked_body))
+        for element in cached_body[:]:
+            if (
+                element.tag == _tag("text:section")
+                and element.get(_tag("text:condition")) == f"ooow:{_MASTER_INDEX_FIELD} EQ 1"
+            ):
+                cached_body.remove(element)
+            elif element.tag == _tag("text:user-field-decls"):
+                for field in list(element):
+                    if field.get(_tag("text:name")) == _MASTER_INDEX_FIELD:
+                        element.remove(field)
+                if not len(element):
+                    cached_body.remove(element)
+        if any(entry.get("cover") and entry.get("href") == _master_link(path) for entry in entries):
+            for element in cached_body:
+                for link in element.iter(_tag("text:a")):
+                    href = link.get(_tag("xlink:href"), "")
+                    if href and not href.startswith("#"):
+                        link.set(_tag("xlink:href"), _master_link(path.parent / unquote(href)))
+        section.extend(cached_body)
         page_break = ET.SubElement(body, _tag("text:p"))
         ET.SubElement(page_break, _tag("text:bookmark"), {
             _tag("text:name"): f"ProjectDocumentStart{index}",
         })
         body.append(section)
+
+
+def _add_document_covers(root, entries: list[dict[str, str]], links: list[Path], page_name: str) -> None:
+    """Inserta portadas de documentos seleccionados antes de sus subdocumentos."""
+    covers = [entry for entry in entries if "cover" in entry]
+    if not covers:
+        return
+    body = root.find(f"{_tag('office:body')}/{_tag('office:text')}")
+    automatic = root.find(_tag("office:automatic-styles"))
+    if body is None or automatic is None:
+        raise ValueError("El maestro no contiene el cuerpo o los estilos de los documentos.")
+    for role, size, weight in (("Number", "26pt", "normal"), ("Title", "32pt", "bold")):
+        attrs = {
+            _tag("style:name"): f"ProjectMajorCover{role}",
+            _tag("style:family"): "paragraph",
+        }
+        if role == "Number":
+            attrs[_tag("style:master-page-name")] = page_name
+        style = ET.SubElement(automatic, _tag("style:style"), attrs)
+        properties = {
+            _tag("fo:text-align"): "end", _tag("fo:margin-top"): "6cm" if role == "Number" else "0cm",
+            _tag("fo:margin-bottom"): "0cm", _tag("fo:line-height"): "115%",
+        }
+        if role == "Number":
+            properties.update({_tag("fo:break-before"): "page", _tag("fo:keep-with-next"): "always"})
+        ET.SubElement(style, _tag("style:paragraph-properties"), properties)
+        ET.SubElement(style, _tag("style:text-properties"), {
+            _tag("fo:font-size"): size, _tag("fo:font-weight"): weight,
+            _tag("style:font-size-asian"): size, _tag("style:font-size-complex"): size,
+        })
+    sections = [
+        child for child in body if child.tag == _tag("text:section")
+        and child.get(_tag("text:name"), "").startswith("Documento vinculado ")
+    ]
+    for entry in covers:
+        number = entry["cover"]
+        position_text = entry.get("cover_at", "")
+        label, separator, title = entry["text"].partition(". ")
+        if (
+            not number.isdecimal() or not position_text.isdecimal()
+            or int(position_text) > len(links) or not separator or not title.strip(". ")
+        ):
+            raise ValueError("La portada de documento no tiene un número, título o posición válido.")
+        offset = int(position_text)
+        position = list(body).index(sections[offset]) - 1 if offset < len(sections) else len(body)
+        number_paragraph = ET.Element(_tag("text:p"), {_tag("text:style-name"): "ProjectMajorCoverNumber"})
+        number_paragraph.text = label
+        ET.SubElement(number_paragraph, _tag("text:bookmark"), {
+            _tag("text:name"): f"ProjectMajorDocumentStart{number}",
+        })
+        title_paragraph = ET.Element(_tag("text:p"), {_tag("text:style-name"): "ProjectMajorCoverTitle"})
+        title_paragraph.text = title.strip(". ").upper()
+        body.insert(position, number_paragraph)
+        body.insert(position + 1, title_paragraph)
+
+
+def _add_plan_pages(root, entries: list[dict[str, str]], page_name: str, preview: str) -> None:
+    """Inserta una página con un PDF gráfico enlazado por cada plano."""
+    plans = [entry for entry in entries if "plan" in entry]
+    if not plans:
+        return
+    body = root.find(f"{_tag('office:body')}/{_tag('office:text')}")
+    automatic = root.find(_tag("office:automatic-styles"))
+    if body is None or automatic is None:
+        raise ValueError("El maestro no contiene el cuerpo o los estilos de los planos.")
+    cover = next((entry for entry in entries if entry.get("cover") == "2"), None)
+    if cover is None or not cover.get("cover_at", "").isdecimal():
+        raise ValueError("Los planos no tienen una portada documental válida.")
+    cover_number = next((
+        child for child in body
+        if any(bookmark.get(_tag("text:name")) == "ProjectMajorDocumentStart2"
+               for bookmark in child.iter(_tag("text:bookmark")))
+    ), None)
+    if cover_number is None:
+        raise ValueError("Los planos no tienen una portada documental válida.")
+    position = list(body).index(cover_number) + 2
+    paragraph_style = ET.SubElement(automatic, _tag("style:style"), {
+        _tag("style:name"): "ProjectPlanPage", _tag("style:family"): "paragraph",
+        _tag("style:master-page-name"): page_name,
+    })
+    ET.SubElement(paragraph_style, _tag("style:paragraph-properties"), {
+        _tag("fo:break-before"): "page", _tag("fo:text-align"): "center",
+        _tag("fo:margin-top"): "0pt", _tag("fo:margin-bottom"): "0pt",
+    })
+    graphic_style = ET.SubElement(automatic, _tag("style:style"), {
+        _tag("style:name"): "ProjectPlanGraphic", _tag("style:family"): "graphic",
+    })
+    ET.SubElement(graphic_style, _tag("style:graphic-properties"), {
+        _tag("style:vertical-pos"): "top", _tag("style:vertical-rel"): "paragraph",
+        _tag("style:horizontal-pos"): "center", _tag("style:horizontal-rel"): "paragraph",
+    })
+    for entry in plans:
+        number = entry["plan"]
+        href = entry.get("href", "")
+        if not number.isdecimal() or not href:
+            raise ValueError("Un plano no tiene número o vínculo PDF válido.")
+        paragraph = ET.Element(_tag("text:p"), {_tag("text:style-name"): "ProjectPlanPage"})
+        paragraph.text = entry["text"]
+        ET.SubElement(paragraph, _tag("text:bookmark"), {
+            _tag("text:name"): f"ProjectPlanStart{number}",
+        })
+        frame = ET.SubElement(paragraph, _tag("draw:frame"), {
+            _tag("draw:style-name"): "ProjectPlanGraphic", _tag("draw:name"): f"ProjectPlan{number}",
+            _tag("text:anchor-type"): "char", _tag("svg:width"): "15cm",
+            _tag("svg:height"): "21.22cm", _tag("draw:z-index"): "0",
+        })
+        for resource, mime in ((href, "application/pdf"), (preview, "image/png")):
+            ET.SubElement(frame, _tag("draw:image"), {
+                _tag("xlink:href"): resource, _tag("xlink:type"): "simple",
+                _tag("xlink:show"): "embed", _tag("xlink:actuate"): "onLoad",
+                _tag("draw:mime-type"): mime,
+            })
+        body.insert(position, paragraph)
+        position += 1
 
 
 def _add_annex_covers(root, entries: list[dict[str, str]], links: list[Path]) -> None:
@@ -1088,6 +1225,13 @@ def write_project_master(
     ]
     with ZipFile(template_source) as original, ZipFile(output, "w", ZIP_DEFLATED) as result:
         names = original.namelist()
+        plan_preview = None
+        if any("plan" in entry for entry in index_entries):
+            plan_preview = "Pictures/ProjectPlanPreview.png"
+            suffix = 2
+            while plan_preview in names:
+                plan_preview = f"Pictures/ProjectPlanPreview{suffix}.png"
+                suffix += 1
         library_path = f"Basic/{LIBRARY_NAME}/script-lb.xml"
         macros = macro_entries(
             original.read("Basic/script-lc.xml") if "Basic/script-lc.xml" in names else None,
@@ -1130,7 +1274,29 @@ def write_project_master(
                         root = ET.fromstring(data)
                     _style_traceability(root, text_styles)
                     _style_document_page_breaks(root, master_page_names)
+                    _add_document_covers(root, index_entries, links, document_page)
                     _add_annex_covers(root, index_entries, links)
+                    if plan_preview is not None:
+                        _add_plan_pages(root, index_entries, document_page, plan_preview)
+                    root.set("xmlns:ooow", _WRITER_NAMESPACE)
+                    body = root.find(f"{_tag('office:body')}/{_tag('office:text')}")
+                    if body is None:
+                        raise ValueError("El maestro no contiene un cuerpo de texto ODF.")
+                    declarations = body.find(_tag("text:user-field-decls"))
+                    if declarations is None:
+                        declarations = ET.Element(_tag("text:user-field-decls"))
+                        body.insert(0, declarations)
+                    existing = next((
+                        field for field in declarations
+                        if field.get(_tag("text:name")) == _MASTER_INDEX_FIELD
+                    ), None)
+                    if existing is not None:
+                        declarations.remove(existing)
+                    ET.SubElement(declarations, _tag("text:user-field-decl"), {
+                        _tag("text:name"): _MASTER_INDEX_FIELD,
+                        _tag("office:value-type"): "float",
+                        _tag("office:value"): "1",
+                    })
                     data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
                     result.writestr(name, data)
                     continue
@@ -1156,6 +1322,11 @@ def write_project_master(
                         _tag("manifest:full-path"): logo_resource,
                         _tag("manifest:media-type"): "image/jpeg",
                     })
+                if plan_preview is not None:
+                    ET.SubElement(manifest, _tag("manifest:file-entry"), {
+                        _tag("manifest:full-path"): plan_preview,
+                        _tag("manifest:media-type"): "image/png",
+                    })
                 declared_paths = {
                     entry.get(_tag("manifest:full-path")) for entry in manifest
                 }
@@ -1179,6 +1350,12 @@ def write_project_master(
             result.writestr(name, data)
         if logo_resource is not None and logo is not None:
             result.writestr(logo_resource, logo.read_bytes())
+        if plan_preview is not None:
+            from PIL import Image
+
+            preview = BytesIO()
+            Image.new("RGB", (16, 16), "white").save(preview, format="PNG")
+            result.writestr(plan_preview, preview.getvalue())
         for path, data in macros.items():
             result.writestr(path, data)
 

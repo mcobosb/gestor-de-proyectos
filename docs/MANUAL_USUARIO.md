@@ -129,10 +129,10 @@ Los demás ODT se crean como archivos base vacíos, con sus nombres, cabeceras, 
 y estilos configurados para el proyecto, pero sin importar datos de las
 herramientas. La memoria reúne sus secciones seleccionadas en un único documento;
 cada anejo se genera por separado. Después, completa los campos necesarios desde
-la herramienta correspondiente. Para cada plano se crea una carpeta y un PDF
+la herramienta correspondiente. Para cada plano se crea un PDF
 vacío de una página, llamado **PLANO NN - NOMBRE DEL PLANO.pdf** y enlazado desde
 el índice del maestro. Si asocias un archivo gráfico, se conserva como adjunto
-en la carpeta del plano; si no, queda indicado en la trazabilidad. Las antiguas
+en la carpeta común **PLANOS**. Las antiguas
 plantillas ODT no se restauran.
 
 El nombre inicial del maestro sigue el formato
@@ -143,8 +143,9 @@ Dentro de ella, la aplicación crea **Documentos tecnicos**
 con las carpetas **DOC01 - MEMORIA Y ANEJOS**, **DOC02 - PLANOS**,
 **DOC03 - PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES** y
 **DOC04 - PRESUPUESTO**. Crea los archivos base seleccionados en ODT; también
-crea las subcarpetas de los planos seleccionados y copia en ellas los archivos
-asociados; además, cada plano tiene su PDF vacío de una página en **DOC02 - PLANOS**.
+crea la carpeta **PLANOS** para los archivos asociados y la carpeta **PRESUPUESTO**
+para archivos adicionales. Cada plano tiene su PDF vacío de una página en
+**DOC02 - PLANOS**; los informes ODT permanecen en **DOC04 - PRESUPUESTO**.
 El check de **DOCUMENTO N.º 3** crea el ODT base del pliego sin capítulos en el
 árbol; la herramienta de PPTP puede completarlo y sobrescribirlo después. El
 check de **DOCUMENTO N.º 4** marca todos sus informes, cuyos checks también
@@ -172,19 +173,24 @@ conservan el diseño de la plantilla sin alterar la carátula. La hoja de
 trazabilidad se presenta en A4 apaisado con Arial Narrow de 10 pt; los nombres
 de documento aparecen en mayúsculas y enlazan con su archivo, excepto el maestro.
 Los anejos y planos incluyen su número y título completos en la tabla.
+Los índices auxiliares de los documentos 1 y 4 no figuran en la trazabilidad.
 Las columnas de fecha son más estrechas. Se evita un salto de página duplicado
 antes de esta hoja.
 
 El índice general enlaza **DOCUMENTO Nº 1** con el índice ODT de memoria y anejos
 y **DOCUMENTO Nº 4** con el índice ODT del presupuesto. Ambos índices enlazan los
 documentos generados de su apartado. El maestro también incluye la memoria, los
-anejos, el pliego y los informes del presupuesto como subdocumentos, y los PDF de
-planos desde el índice. Los índices separados de los documentos 1, 2 y 4 no se
-insertan en el maestro. Las secciones y subsecciones de los ODT base se escriben
+anejos, el pliego y los informes del presupuesto como subdocumentos. Cada plano
+dispone de una página con su PDF vinculado; al sustituir el PDF, actualiza los
+vínculos en LibreOffice. El maestro muestra únicamente el índice general: los
+índices separados de los documentos 1, 2 y 4 y los índices locales de los ODT
+generados por la aplicación no se muestran en él. Los índices añadidos manualmente
+en Writer no se ocultan automáticamente. Las secciones y subsecciones de los ODT base se escriben
 en mayúsculas y se numeran como **1.**, **1.1**, etc., reiniciando la numeración
-en cada documento. Sus estilos conservan los de la plantilla y sus índices se
-actualizan independientemente. La memoria y los anejos conservan en el maestro
-el salto de página entre su índice local y el contenido.
+en cada documento. Sus estilos conservan los de la plantilla y sus índices locales
+permanecen disponibles y actualizables al abrir cada ODT por separado.
+Cada documento con elementos seleccionados tiene una portada separadora en el
+maestro.
 Las rutas son relativas y se conserva la estructura de carpetas al mover la
 entrega. Al abrir el maestro en LibreOffice,
 acepta la actualización de enlaces o utiliza **Herramientas → Actualizar →
@@ -217,7 +223,7 @@ y fecha se concretan por plano.
 Los índices internos de la memoria, los anejos del catálogo, RCDs, Justificación
 de precios, Control de calidad, PPTP y Seguridad y Salud se limitan a los estilos
 propios de cada documento.
-Después de actualizar los vínculos o editar el contenido, utiliza **Herramientas →
+En cada ODT, después de editar el contenido, utiliza **Herramientas →
 Actualizar → Todos los índices**, o **Actualizar índice** en su menú contextual,
 para recalcular las páginas sin incorporar títulos de otros anejos.
 Los archivos antiguos necesitan regenerarse para recibir esta delimitación;

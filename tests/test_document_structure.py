@@ -272,7 +272,8 @@ class DocumentStructureTests(unittest.TestCase):
                 styles = ET.fromstring(archive.read("styles.xml"))
             body = content.find(f"{_tag('office:body')}/{_tag('office:text')}")
             cover = original_content.find(f"{_tag('office:body')}/{_tag('office:text')}")
-            self.assertEqual([ET.tostring(node) for node in list(body)[:len(cover)]],
+            visible_children = [node for node in body if node.tag != _tag("text:user-field-decls")]
+            self.assertEqual([ET.tostring(node) for node in visible_children[:len(cover)]],
                              [ET.tostring(node) for node in cover])
             table = body.find(_tag("table:table"))
             table_position = list(body).index(table)
@@ -471,7 +472,7 @@ class DocumentStructureTests(unittest.TestCase):
                 master.parent / DOCUMENT_FOLDERS[1] / "PLANO 02 - PLANTA GENERAL.pdf",
             ]
             self.assertTrue(
-                (master.parent / DOCUMENT_FOLDERS[1] / "PLANO 01 - Situación" / plan.name).is_file(),
+                (master.parent / DOCUMENT_FOLDERS[1] / "PLANOS" / plan.name).is_file(),
             )
             from pypdf import PdfReader
 
@@ -481,18 +482,13 @@ class DocumentStructureTests(unittest.TestCase):
                 self.assertFalse(reader.pages[0].extract_text())
             with ZipFile(plans_document) as archive:
                 plans_content = ET.fromstring(archive.read("content.xml"))
-                self.assertEqual(
-                    [heading.text for heading in plans_content.iter(_tag("text:h"))],
-                    ["1. PLANO Nº 01. SITUACIÓN", "2. PLANO Nº 02. PLANTA GENERAL"],
-                )
-                plans_toc = plans_content.find(".//" + _tag("text:table-of-content"))
-                self.assertIsNotNone(plans_toc)
+                self.assertIsNone(plans_content.find(".//" + _tag("text:table-of-content")))
                 self.assertEqual(
                     [
-                        link.text for link in plans_toc.iter(_tag("text:a"))
+                        link.text for link in plans_content.iter(_tag("text:a"))
                         if link.text and "PLANO Nº" in link.text
                     ],
-                    ["1. PLANO Nº 01. SITUACIÓN", "2. PLANO Nº 02. PLANTA GENERAL"],
+                    ["PLANO Nº 01. SITUACIÓN", "PLANO Nº 02. PLANTA GENERAL"],
                 )
             with ZipFile(master) as archive:
                 content = ET.fromstring(archive.read("content.xml"))
@@ -559,7 +555,7 @@ class DocumentStructureTests(unittest.TestCase):
             ]
             self.assertEqual(sum(
                 len(list(entry.iter(_tag("text:bookmark-ref")))) for entry in index_entries
-            ), 5)
+            ), 8)
             plan_entry = next(
                 node for node in index_entries if "PLANO Nº 01" in "".join(node.itertext())
             )
@@ -569,7 +565,10 @@ class DocumentStructureTests(unittest.TestCase):
                 unquote(plan_link.get(_tag("xlink:href"))),
                 f"../{DOCUMENT_FOLDERS[1]}/PLANO 01 - SITUACIÓN.pdf",
             )
-            self.assertIsNone(plan_entry.find(".//" + _tag("text:bookmark-ref")))
+            self.assertEqual(
+                plan_entry.find(".//" + _tag("text:bookmark-ref")).get(_tag("text:ref-name")),
+                "ProjectPlanStart1",
+            )
             plans_document_entry = next(
                 node for node in index_entries
                 if "DOCUMENTO Nº 2. PLANOS." in "".join(node.itertext())
@@ -668,7 +667,7 @@ class DocumentStructureTests(unittest.TestCase):
                          if "".join(node.itertext()).startswith("ANEJO Nº ")),
                         None,
                     )
-                    if paragraph is not None:
+                    if paragraph is not None and path.name.startswith("ANEJO "):
                         spans = paragraph.findall(_tag("text:span"))
                         self.assertEqual(
                             [span.get(_tag("text:style-name")) for span in spans],
@@ -1386,7 +1385,7 @@ class DocumentStructureTests(unittest.TestCase):
                         cell.get(_tag("table:style-name")) == "TraceabilityHeaderCell"
                         for cell in header_cells
                     ))
-                    self.assertEqual(len(trace_rows), 4)
+                    self.assertEqual(len(trace_rows), 2)
                     first_row = trace_rows[0].findall(_tag("table:table-cell"))
                     second_row = trace_rows[1].findall(_tag("table:table-cell"))
                     self.assertEqual(len(first_row), 6)
@@ -2102,7 +2101,7 @@ class DocumentStructureTests(unittest.TestCase):
                 )
                 plan_pdf = next((docs / DOCUMENT_FOLDERS[1]).glob("PLANO 01 - *.pdf"))
                 self.assertEqual(plan_pdf.name, "PLANO 01 - SITUACIÓN Y EMPLAZAMIENTO.pdf")
-                plan_folder = docs / DOCUMENT_FOLDERS[1] / "PLANO 01 - Situación y Emplazamiento"
+                plan_folder = docs / DOCUMENT_FOLDERS[1] / "PLANOS"
                 self.assertEqual((plan_folder / source.name).read_bytes(), source.read_bytes())
                 self.assertFalse(list(plan_folder.glob("*.odt")))
                 self.assertTrue(dialog._copy_button.isEnabled())
@@ -2162,6 +2161,38 @@ class DocumentStructureTests(unittest.TestCase):
                 window.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
+    def test_plan_attachments_share_folder_without_overwriting_other_files(self) -> None:
+        """Conserva archivos ajenos y distingue adjuntos con nombres repetidos."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "proyecto.json"
+            project.touch()
+            first = root / "uno"
+            second = root / "dos"
+            first.mkdir()
+            second.mkdir()
+            (first / "plano.dwg").write_bytes(b"primero")
+            (second / "PLANO.dwg").write_bytes(b"segundo")
+            app = SimpleNamespace(
+                report_settings=ReportSettings(), budget_items=[], planning_state={},
+                pptp_state={}, _project_title=lambda: "Proyecto",
+            )
+            plans = [
+                {"title": "Primero", "file": str(first / "plano.dwg")},
+                {"title": "Segundo", "file": str(second / "PLANO.dwg")},
+            ]
+            master, _ = generate_project_package(
+                project, app, "Maestro.odm", [], plans, include_budget=True,
+            )
+            shared = master.parent / DOCUMENT_FOLDERS[1] / "PLANOS"
+            self.assertEqual((shared / "plano.dwg").read_bytes(), b"primero")
+            self.assertEqual((shared / "PLANO (2).dwg").read_bytes(), b"segundo")
+            foreign = shared / "personal.dwg"
+            foreign.write_bytes(b"ajeno")
+            self.assertTrue((master.parent / DOCUMENT_FOLDERS[3] / "PRESUPUESTO").is_dir())
+            generate_project_package(project, app, "Maestro.odm", [], plans, include_budget=True)
+            self.assertEqual(foreign.read_bytes(), b"ajeno")
+
     def test_pptp_and_budget_are_created_as_empty_base_documents(self) -> None:
         """Crea los ODT base sin requerir ni exportar datos de las herramientas."""
         QApplication.instance() or QApplication([])
@@ -2191,6 +2222,172 @@ class DocumentStructureTests(unittest.TestCase):
             finally:
                 window.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    def test_linked_plan_pdfs_update_in_libreoffice(self) -> None:
+        """Cada página conserva el vínculo y refleja cambios en el PDF externo."""
+        program = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "LibreOffice" / "program"
+        executable = program / "python.exe"
+        if not executable.is_file():
+            self.skipTest("La prueba UNO requiere el Python incluido en LibreOffice.")
+        from PIL import Image
+        from io import BytesIO
+        from reportlab.pdfgen.canvas import Canvas
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "proyecto.json"
+            project.touch()
+            app = SimpleNamespace(
+                report_settings=ReportSettings(), budget_items=[], planning_state={},
+                pptp_state={}, _project_title=lambda: "Proyecto",
+            )
+            master, _ = generate_project_package(
+                project, app, "Maestro.odm", [],
+                [{"title": "Situación"}, {"title": "Emplazamiento"}],
+            )
+            pdfs = [
+                master.parent / DOCUMENT_FOLDERS[1] / "PLANO 01 - SITUACIÓN.pdf",
+                master.parent / DOCUMENT_FOLDERS[1] / "PLANO 02 - EMPLAZAMIENTO.pdf",
+            ]
+            replacement = root / "modificado.pdf"
+            for path, color in zip([*pdfs, replacement], [(1, 0, 0), (0, 1, 0), (0, 0, 1)]):
+                canvas = Canvas(str(path))
+                canvas.setFillColorRGB(*color)
+                canvas.rect(0, 0, 500, 700, fill=1)
+                canvas.showPage()
+                canvas.save()
+            result = subprocess.run(
+                [str(executable), str(Path(__file__).with_name("_libreoffice_plan_check.py")),
+                 str(master), str(replacement), str(pdfs[0])],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for phase, expected_color in ((1, (255, 0, 0)), (2, (0, 0, 255))):
+                from pypdf import PdfReader
+
+                pages = PdfReader(master.parent / f"plans-check-{phase}.pdf").pages
+                for number, name in ((1, "SITUACIÓN"), (2, "EMPLAZAMIENTO")):
+                    plan_pages = [
+                        page for page in pages
+                        if f"PLANO Nº {number:02}. {name}" in page.extract_text().splitlines()
+                        and page.get("/Resources", {}).get("/XObject")
+                    ]
+                    self.assertEqual(len(plan_pages), 1, [p.extract_text()[:250] for p in plan_pages])
+                with ZipFile(master.parent / f"plans-check-{phase}.odm") as archive:
+                    content = ET.fromstring(archive.read("content.xml"))
+                    frames = {
+                        frame.get(_tag("draw:name")): frame
+                        for frame in content.iter(_tag("draw:frame"))
+                        if frame.get(_tag("draw:name"), "").startswith("ProjectPlan")
+                    }
+                    self.assertEqual(set(frames), {"ProjectPlan1", "ProjectPlan2"})
+                    for number, color in ((1, expected_color), (2, (0, 255, 0))):
+                        images = frames[f"ProjectPlan{number}"].findall(_tag("draw:image"))
+                        href = images[0].get(_tag("xlink:href"))
+                        self.assertEqual(
+                            unquote(urljoin(master.as_uri() + "/", href)),
+                            unquote(pdfs[number - 1].as_uri()),
+                        )
+                        preview = images[-1].get(_tag("xlink:href"))
+                        image = Image.open(BytesIO(archive.read(preview))).convert("RGB")
+                        self.assertEqual(image.getpixel((image.width // 2, image.height // 2)), color)
+
+    def test_document_covers_follow_selection_and_master_order(self) -> None:
+        """Las portadas seleccionadas tienen página propia y referencias correctas."""
+        cases = (
+            ("planos", {"plans": [{"title": "Situación"}]}, [2]),
+            ("presupuesto", {"budget_reports": ["Mediciones"]}, [4]),
+            ("resumen", {"include_budget_summary": True}, [1, 4]),
+            ("todos", {
+                "memory_documents": [{"title": "Objeto", "outline": ["Alcance"]}],
+                "plans": [{"title": "Situación"}],
+                "include_pptp": True,
+                "budget_reports": ["Mediciones"],
+            }, [1, 2, 3, 4]),
+        )
+        with TemporaryDirectory() as directory:
+            for name, options, expected in cases:
+                with self.subTest(name=name):
+                    root = Path(directory) / name
+                    root.mkdir()
+                    project = root / "proyecto.json"
+                    project.touch()
+                    app = SimpleNamespace(
+                        report_settings=ReportSettings(), budget_items=[], planning_state={},
+                        pptp_state={}, _project_title=lambda: "Proyecto",
+                    )
+                    plans = options.get("plans", [])
+                    arguments = {key: value for key, value in options.items() if key != "plans"}
+                    master, _ = generate_project_package(
+                        project, app, "Maestro.odm", [], plans, **arguments,
+                    )
+                    with ZipFile(master) as archive:
+                        content = ET.fromstring(archive.read("content.xml"))
+                    body = content.find(f"{_tag('office:body')}/{_tag('office:text')}")
+                    paragraphs = list(body)
+                    covers = [
+                        node for node in paragraphs
+                        if node.get(_tag("text:style-name")) == "ProjectMajorCoverNumber"
+                    ]
+                    self.assertEqual([node.text for node in covers],
+                                     [f"DOCUMENTO Nº {number}" for number in expected])
+                    for number, cover in zip(expected, covers):
+                        bookmark = cover.find(_tag("text:bookmark"))
+                        ref_name = f"ProjectMajorDocumentStart{number}"
+                        self.assertEqual(bookmark.get(_tag("text:name")), ref_name)
+                        self.assertTrue(any(
+                            ref.get(_tag("text:ref-name")) == ref_name
+                            for ref in content.iter(_tag("text:bookmark-ref"))
+                        ))
+                        self.assertEqual(
+                            paragraphs[paragraphs.index(cover) + 1].get(_tag("text:style-name")),
+                            "ProjectMajorCoverTitle",
+                        )
+                    if name != "todos":
+                        continue
+                    sections = [
+                        node for node in paragraphs if node.tag == _tag("text:section")
+                        and node.get(_tag("text:name"), "").startswith("Documento vinculado ")
+                    ]
+                    self.assertEqual(len(sections), 3)
+                    positions = [paragraphs.index(node) for node in covers]
+                    section_positions = [paragraphs.index(node) for node in sections]
+                    self.assertLess(positions[0], section_positions[0])
+                    self.assertLess(section_positions[0], positions[1])
+                    self.assertLess(positions[1], positions[2])
+                    self.assertLess(positions[2], section_positions[1])
+                    self.assertLess(section_positions[1], positions[3])
+                    self.assertLess(positions[3], section_positions[2])
+
+                    soffice = shutil.which("soffice") or str(
+                        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+                        / "LibreOffice" / "program" / "soffice.exe"
+                    )
+                    if Path(soffice).is_file():
+                        from pypdf import PdfReader
+
+                        subprocess.run(
+                            [soffice, f"-env:UserInstallation={(root / 'lo-profile').as_uri()}",
+                             "--headless", "--convert-to", "pdf", "--outdir", str(root), str(master)],
+                            check=True, capture_output=True, timeout=90,
+                        )
+                        pages = PdfReader(root / "Maestro.pdf").pages
+                        cover_pages = []
+                        for number in expected:
+                            matches = [
+                                index for index, page in enumerate(pages)
+                                if f"DOCUMENTO Nº {number}" in page.extract_text().splitlines()
+                            ]
+                            self.assertEqual(len(matches), 1, (number, matches))
+                            cover_pages.append(matches[0])
+                        self.assertEqual(cover_pages, sorted(set(cover_pages)))
+                        index_text = " ".join(
+                            page.extract_text() for page in pages
+                            if "DOCUMENTO Nº 1. MEMORIA Y ANEJOS." in page.extract_text()
+                        )
+                        index_text = " ".join(index_text.split())
+                        for number, page in zip(expected, cover_pages):
+                            self.assertRegex(index_text, rf"DOCUMENTO Nº {number}\..*?[\s.]+{page + 1}\b")
 
     def test_catalog_documents_use_configured_styles_and_outline(self) -> None:
         """Genera ODT editables desde esquemas y aplica la tipografía del proyecto."""
@@ -2306,8 +2503,8 @@ class DocumentStructureTests(unittest.TestCase):
                     self.assertFalse(any("ÍNDICE DEL DOCUMENTO" in link or "Planos.odt" in link
                                          for link in links))
                     for label, expected_ref in (
-                        ("DOCUMENTO Nº 1. MEMORIA Y ANEJOS.", "ProjectDocumentStart1"),
-                        ("DOCUMENTO Nº 4. PRESUPUESTO.", "ProjectDocumentStart3"),
+                        ("DOCUMENTO Nº 1. MEMORIA Y ANEJOS.", "ProjectMajorDocumentStart1"),
+                        ("DOCUMENTO Nº 4. PRESUPUESTO.", "ProjectMajorDocumentStart4"),
                     ):
                         entry = next(
                             paragraph for paragraph in content.iter(_tag("text:p"))
@@ -2352,6 +2549,14 @@ class DocumentStructureTests(unittest.TestCase):
                         table for table in content.iter(_tag("table:table"))
                         if table.get(_tag("table:name")) == "ProjectTraceabilityTable"
                     )
+                    trace_codes = {
+                        "".join(row[0].itertext())
+                        for row in traceability.findall(_tag("table:table-row"))
+                    }
+                    self.assertNotIn("DOC01-IND", trace_codes)
+                    self.assertNotIn("DOC04-IND", trace_codes)
+                    self.assertTrue({"MAESTRO", "DOC01-M01", "DOC01-A01", "DOC02-P01"} <= trace_codes)
+                    self.assertTrue(any(code.startswith("DOC04-") for code in trace_codes))
                     for row in traceability.findall(_tag("table:table-row")):
                         cells = row.findall(_tag("table:table-cell"))
                         code = "".join(cells[0].itertext())
