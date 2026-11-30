@@ -19,6 +19,7 @@ from budget_project import atomic_json_write
 from project_standards import document_control_text
 from tools._shared.document_layout import (
     add_odt_blue_table_cells, add_odt_blue_table_headers, style_odt_blue_table,
+    template_paragraph_styles,
 )
 from .catalog import (
     CATALOG, DOCUMENTATION_PROCEDURE_FIELDS, TEMPLATES, copy_templates,
@@ -184,6 +185,66 @@ def generated_at(project: Path, *, destination: Path | None = None) -> str | Non
     )
 
 
+def _validate_saved_selection(selection: object) -> dict[str, object]:
+    """Valida la selección de catálogo almacenada en el registro."""
+    if not isinstance(selection, dict):
+        raise ValueError("El registro de generación contiene una selección no válida.")
+    if not isinstance(selection.get("nombre_maestro"), str) or not selection["nombre_maestro"]:
+        raise ValueError("El registro de generación contiene un nombre maestro no válido.")
+    for key in ("anejos", "memoria", "planos"):
+        entries = selection.get(key)
+        if not isinstance(entries, list) or any(not isinstance(item, dict) for item in entries):
+            raise ValueError(f"El registro de generación contiene una selección de {key} no válida.")
+        for item in entries:
+            if not isinstance(item.get("title"), str) or not item["title"].strip():
+                raise ValueError(f"El registro de generación contiene un título de {key} no válido.")
+    for item in selection["anejos"]:
+        kind = item.get("kind")
+        if (
+            not isinstance(kind, str)
+            or kind not in {"template", "tool", "documentation", "technical_sheet"}
+            or not isinstance(item.get("number"), str)
+            or not isinstance(item.get("outline"), list)
+            or any(not isinstance(value, str) for value in item["outline"])
+            or kind == "tool" and not isinstance(item.get("tool"), str)
+            or kind == "documentation"
+            and (
+                not isinstance(item.get("fields"), list)
+                or any(not isinstance(value, str) for value in item["fields"])
+            )
+        ):
+            raise ValueError("El registro de generación contiene un anejo seleccionado no válido.")
+    for item in selection["memoria"]:
+        if (
+            not isinstance(item.get("number"), str)
+            or not isinstance(item.get("outline"), list)
+            or any(not isinstance(value, str) for value in item["outline"])
+        ):
+            raise ValueError("El registro de generación contiene un apartado de memoria no válido.")
+    for item in selection["planos"]:
+        if (
+            type(item.get("numero")) is not int
+            or item["numero"] < 1
+            or not isinstance(item.get("file"), str)
+        ):
+            raise ValueError("El registro de generación contiene un plano seleccionado no válido.")
+    if not isinstance(selection.get("pptp"), bool) or not isinstance(selection.get("presupuesto"), bool):
+        raise ValueError("El registro de generación contiene opciones documentales no válidas.")
+    return selection
+
+
+def generated_selection(project: Path) -> dict[str, object] | None:
+    """Recupera y valida la selección de la última entrega registrada."""
+    data = _read_receipt(project)
+    records = _delivery_records(project, data)
+    if not records:
+        return None
+    selection = records[-1].get("seleccion")
+    if selection is None:
+        return None
+    return _validate_saved_selection(selection)
+
+
 def _previous_output_files(root: Path, data: dict) -> set[Path]:
     """Valida las rutas propias del paquete antes de reemplazarlas."""
     result: set[Path] = set()
@@ -203,7 +264,7 @@ def _previous_output_files(root: Path, data: dict) -> set[Path]:
             raise ValueError("El registro de generación contiene una ruta de maestro fuera del destino.")
         result.add(relative_master)
 
-    for key in ("documentos", "archivos_plano"):
+    for key in ("documentos", "archivos_plano", "pdf_planos"):
         paths = data.get(key, [])
         if not isinstance(paths, list):
             raise ValueError(f"El registro de generación contiene rutas no válidas: {key}.")
@@ -277,6 +338,17 @@ def _safe_component(value: str) -> str:
     }:
         component = f"_{component}"
     return component
+
+
+def _write_blank_plan_pdf(target: Path, title: str) -> None:
+    """Escribe una página PDF vacía con el título del plano en sus metadatos."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen.canvas import Canvas
+
+    canvas = Canvas(str(target), pagesize=A4)
+    canvas.setTitle(title)
+    canvas.showPage()
+    canvas.save()
 
 
 def _master_href(path: Path) -> str:
@@ -368,25 +440,25 @@ def _new_catalog_document(app, title: str, settings, *, annex_number: int | None
     return document
 
 
-def _insert_catalog_contents(document, headings: list[tuple[int, str]]) -> None:
+def _catalog_heading_styles(document) -> dict[int, str]:
+    """Reutiliza los niveles de título de la plantilla y completa los ausentes."""
+    template_styles = template_paragraph_styles(document.template_header)
+    return {
+        level: template_styles.get(f"heading{level}", f"Heading{level}")
+        for level in (1, 2)
+    }
+
+
+def _insert_catalog_contents(
+    document, headings: list[tuple[int, str]], styles: Mapping[int, str],
+) -> None:
     """Delimita el índice al documento, incluso dentro de un maestro compartido."""
     from odt_reports import _tag
 
     if not headings:
         return
-    prefix = f"Catalog{document._bookmark_namespace}"
-    styles = {level: f"{prefix}Heading{level}" for level in (1, 2)}
-    for level, name in styles.items():
-        ET.SubElement(document.automatic_styles, _tag("style:style"), {
-            _tag("style:name"): name, _tag("style:family"): "paragraph",
-            _tag("style:parent-style-name"): f"Heading{level}",
-        })
-    for heading in document.body.iter(_tag("text:h")):
-        level = int(heading.get(_tag("text:outline-level"), "1"))
-        heading.set(_tag("text:style-name"), styles[level])
-    document.name_text_styles({name: name for name in styles.values()})
     document.insert_table_of_contents(
-        headings, position=1, name=f"{prefix}Contents", source_styles=styles,
+        headings, position=1, name="CatalogContents", source_styles=styles,
     )
 
 
@@ -400,11 +472,14 @@ def _write_catalog_document(
     ):
         raise ValueError(f"El documento «{title}» no tiene un esquema válido.")
     document = _new_catalog_document(app, title, settings, annex_number=annex_number)
+    styles = _catalog_heading_styles(document)
     headings = [(1, section.strip()) for section in outline]
     for index, (_, section) in enumerate(headings):
-        document.heading(section, level=1, bookmark=f"PPTPHeading{index}")
+        document.heading(
+            section, level=1, style=styles[1], bookmark=f"PPTPHeading{index}",
+        )
         document.paragraph("", "ReportBody")
-    _insert_catalog_contents(document, headings)
+    _insert_catalog_contents(document, headings, styles)
     document.write(target)
 
 
@@ -477,6 +552,7 @@ def _write_memory_document(app, target: Path, sections: list[dict[str, object]],
     document = _new_catalog_document(app, MEMORY_DOCUMENT_TITLE, settings)
     if not sections:
         raise ValueError("Selecciona al menos una sección para generar la memoria.")
+    styles = _catalog_heading_styles(document)
     headings = []
     for section in sections:
         title = str(section.get("title", "")).strip()
@@ -486,15 +562,18 @@ def _write_memory_document(app, target: Path, sections: list[dict[str, object]],
             for subsection in outline
         ):
             raise ValueError("Una sección de la memoria no tiene un esquema válido.")
-        document.heading(title, level=1, bookmark=f"PPTPHeading{len(headings)}")
+        document.heading(
+            title, level=1, style=styles[1], bookmark=f"PPTPHeading{len(headings)}",
+        )
         headings.append((1, title))
         for subsection in outline:
             document.heading(
-                subsection.strip(), level=2, bookmark=f"PPTPHeading{len(headings)}",
+                subsection.strip(), level=2, style=styles[2],
+                bookmark=f"PPTPHeading{len(headings)}",
             )
             headings.append((2, subsection.strip()))
             document.paragraph("", "ReportBody")
-    _insert_catalog_contents(document, headings)
+    _insert_catalog_contents(document, headings, styles)
     document.write(target)
 
 
@@ -509,6 +588,7 @@ def generate_project_package(
     include_pptp: bool = False,
     include_budget: bool = False,
     destination: Path | None = None,
+    selection: Mapping[str, object] | None = None,
 ) -> tuple[Path, int]:
     """Genera la entrega técnica y reemplaza las salidas registradas."""
     receipt = receipt_path(project)
@@ -538,6 +618,11 @@ def generate_project_package(
         )
         receipt_existed = receipt.exists()
         master_name = _master_filename(master_name)
+        saved_selection = None
+        if selection is not None:
+            saved_selection = dict(selection)
+            saved_selection["nombre_maestro"] = master_name
+            saved_selection = _validate_saved_selection(saved_selection)
         master_relative = Path(TECHNICAL_DOCUMENTS_FOLDER) / master_name
         memory_documents = memory_documents or []
         if not annexes and not memory_documents and not plans and not include_pptp and not include_budget:
@@ -560,6 +645,7 @@ def generate_project_package(
         tool_annexes: dict[str, dict[str, str]] = {}
         plan_directories: list[Path] = []
         plan_files: list[Path] = []
+        plan_pdfs: list[Path] = []
 
         with tempfile.TemporaryDirectory(prefix=".estructura_documental_", dir=root) as temporary:
             stage = Path(temporary)
@@ -568,7 +654,12 @@ def generate_project_package(
 
             settings = app.report_settings
             original_format = settings.output_format
+            original_template_path = settings.template_path
+            original_logo_path = settings.master_logo_path
             settings.output_format = "odt"
+            settings.template_path = settings.master_template_path
+            if not settings.master_template_path:
+                settings.master_logo_path = ""
             try:
                 memory_relative = (
                     Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[0]
@@ -580,7 +671,7 @@ def generate_project_package(
                     )
                     linked_documents.append(memory_relative)
                     entries.append({
-                        "text": f"{MEMORY_DOCUMENT_TITLE}.",
+                        "text": f"{MEMORY_DOCUMENT_TITLE.upper()}.",
                         "style": "P15",
                         "href": _master_href(memory_relative),
                     })
@@ -588,7 +679,9 @@ def generate_project_package(
                         "DOC01-M01", MEMORY_DOCUMENT_TITLE, "", author, "", "",
                     ))
                 else:
-                    entries.append({"text": "MEMORIA DESCRIPTIVA.", "style": "P15"})
+                    entries.append({
+                        "text": f"{MEMORY_DOCUMENT_TITLE.upper()}.", "style": "P15",
+                    })
 
                 annex_number = 0
                 for annex in annexes:
@@ -679,6 +772,14 @@ def generate_project_package(
                     )
                     plan_directories.append(relative_dir)
                     (stage / relative_dir).mkdir(parents=True, exist_ok=True)
+                    pdf_relative = (
+                        Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[1]
+                        / (_safe_component(f"PLANO {index:02} - {title}") + ".pdf")
+                    )
+                    _write_blank_plan_pdf(
+                        stage / pdf_relative, f"PLANO Nº {index:02}. {title}",
+                    )
+                    plan_pdfs.append(pdf_relative)
                     source_text = str(plan.get("file", "")).strip()
                     relative_file = None
                     if source_text:
@@ -691,7 +792,7 @@ def generate_project_package(
                     entries.append({
                         "text": f"PLANO Nº {index:02}. {title}",
                         "style": "P20",
-                        **({"href": _master_href(relative_file)} if relative_file else {}),
+                        "href": _master_href(pdf_relative),
                     })
                     document_title = (
                         f"{title} — {relative_file.name}" if relative_file else title
@@ -700,26 +801,25 @@ def generate_project_package(
                         f"DOC02-P{index:02}", document_title, "", author, "", "",
                     ))
 
+                pptp_relative = None
+                if include_pptp:
+                    pptp_relative = (
+                        Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[2] / "PPTP.odt"
+                    )
+                    _write_catalog_document(
+                        app, stage / pptp_relative, "Pliego de Prescripciones Técnicas Particulares",
+                        [child.title for child in CATALOG[2].children], settings,
+                    )
+                    linked_documents.append(pptp_relative)
+                    traceability.append((
+                        "DOC03", "DOCUMENTO Nº 3. PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES.",
+                        "", author, "", "",
+                    ))
                 entries.append({
                     "text": "DOCUMENTO Nº 3. PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES.",
                     "style": "P21",
+                    **({"href": _master_href(pptp_relative)} if pptp_relative else {}),
                 })
-                if include_pptp:
-                    relative = Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[2] / "PPTP.odt"
-                    _write_catalog_document(
-                        app, stage / relative, "Pliego de Prescripciones Técnicas Particulares",
-                        [child.title for child in CATALOG[2].children], settings,
-                    )
-                    linked_documents.append(relative)
-                    entries.append({
-                        "text": "Pliego de Prescripciones Técnicas Particulares.",
-                        "style": "P20",
-                        "href": _master_href(relative),
-                    })
-                    traceability.append((
-                        "DOC03", "Pliego de Prescripciones Técnicas Particulares",
-                        "", author, "", "",
-                    ))
 
                 entries.append({"text": "DOCUMENTO Nº 4. PRESUPUESTO.", "style": "P21"})
                 if include_budget:
@@ -731,14 +831,16 @@ def generate_project_package(
                         _write_catalog_document(app, stage / relative, report, [], settings)
                         linked_documents.append(relative)
                         entries.append({
-                            "text": report, "style": "P20",
+                            "text": report.upper(), "style": "P20",
                             "href": _master_href(relative),
                         })
                         traceability.append((
-                            f"DOC04-{index:02}", report, "", author, "", "",
+                            f"DOC04-{index:02}", report.upper(), "", author, "", "",
                         ))
             finally:
                 settings.output_format = original_format
+                settings.template_path = original_template_path
+                settings.master_logo_path = original_logo_path
 
             master_fields = _master_fields(app)
             master_fields["{{no_pagina}}"] = ""
@@ -809,7 +911,10 @@ def generate_project_package(
                     "anejos_generables": tool_annexes,
                     "planos": [path.as_posix() for path in plan_directories],
                     "archivos_plano": [path.as_posix() for path in plan_files],
+                    "pdf_planos": [path.as_posix() for path in plan_pdfs],
                 }
+                if saved_selection is not None:
+                    record["seleccion"] = saved_selection
                 record["raiz"] = "." if root == project_root else str(root)
                 record["ubicaciones"] = [
                     item for item in records if _delivery_root(project, item["raiz"]) != root

@@ -349,6 +349,40 @@ def _style_traceability(root, text_styles=None) -> None:
         style_odt_paragraphs(row, automatic, {role: fields}, _tag, lambda _element: role)
 
 
+def _set_traceability_landscape(styles, page, base_page) -> None:
+    """Asigna a la trazabilidad una página A4 apaisada con los márgenes de la plantilla."""
+    automatic = styles.find(_tag("office:automatic-styles"))
+    if automatic is None:
+        automatic = ET.Element(_tag("office:automatic-styles"))
+        masters = styles.find(_tag("office:master-styles"))
+        position = list(styles).index(masters) if masters is not None else len(styles)
+        styles.insert(position, automatic)
+    layouts = automatic.findall(_tag("style:page-layout"))
+    base_name = base_page.get(_tag("style:page-layout-name"), "")
+    base_layout = next((
+        layout for layout in layouts
+        if layout.get(_tag("style:name")) == base_name
+    ), layouts[0] if layouts else None)
+    layout = deepcopy(base_layout) if base_layout is not None else ET.Element(
+        _tag("style:page-layout"),
+    )
+    names = {item.get(_tag("style:name")) for item in layouts}
+    name = "ProjectTraceabilityLandscape"
+    suffix = 2
+    while name in names:
+        name = f"ProjectTraceabilityLandscape{suffix}"
+        suffix += 1
+    layout.set(_tag("style:name"), name)
+    properties = layout.find(_tag("style:page-layout-properties"))
+    if properties is None:
+        properties = ET.SubElement(layout, _tag("style:page-layout-properties"))
+    properties.set(_tag("fo:page-width"), "29.7cm")
+    properties.set(_tag("fo:page-height"), "21cm")
+    properties.set(_tag("style:print-orientation"), "landscape")
+    automatic.append(layout)
+    page.set(_tag("style:page-layout-name"), name)
+
+
 def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
     """Añade trazabilidad e índice con páginas propias y el diseño de la plantilla."""
     body = root.find(f"{_tag('office:body')}/{_tag('office:text')}")
@@ -462,6 +496,10 @@ def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
         page_name = prefix + "Page"
         page.set(_tag("style:name"), page_name)
         page.set(_tag("style:next-style-name"), page_name)
+        if prefix == "ProjectTraceability":
+            _set_traceability_landscape(
+                styles, page, base if base is not None else continuation,
+            )
         masters.append(page)
         previous = paragraph_styles.get(heading.get(_tag("text:style-name"))) if heading is not None else None
         style = deepcopy(previous) if previous is not None else ET.Element(_tag("style:style"))

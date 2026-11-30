@@ -123,9 +123,11 @@ Los demás ODT se crean como archivos base vacíos, con sus nombres, cabeceras, 
 y estilos configurados para el proyecto, pero sin importar datos de las
 herramientas. La memoria reúne sus secciones seleccionadas en un único documento;
 cada anejo se genera por separado. Después, completa los campos necesarios desde
-la herramienta correspondiente. Para cada plano se crea una carpeta, sin generar
-un ODT; puedes asociar un archivo gráfico existente y, si no lo haces, queda
-indicado en la trazabilidad. Las antiguas plantillas ODT no se restauran.
+la herramienta correspondiente. Para cada plano se crea una carpeta y un PDF
+vacío de una página, llamado **PLANO NN - nombre del plano.pdf** y enlazado desde
+el índice del maestro. Si asocias un archivo gráfico, se conserva como adjunto
+en la carpeta del plano; si no, queda indicado en la trazabilidad. Las antiguas
+plantillas ODT no se restauran.
 
 El nombre inicial del maestro sigue el formato
 **GEX<número de expediente>-ProyectoConstructivo.odm** y puedes cambiarlo
@@ -136,8 +138,12 @@ con las carpetas **DOC01 - MEMORIA Y ANEJOS**, **DOC02 - PLANOS**,
 **DOC03 - PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES** y
 **DOC04 - PRESUPUESTO**. Crea los archivos base seleccionados en ODT; también
 crea las subcarpetas de los planos seleccionados y copia en ellas los archivos
-asociados. Los anejos se renombran y renumeran según la selección. Los archivos
-ajenos a la entrega no se sobrescriben.
+asociados; además, cada plano tiene su PDF vacío de una página en **DOC02 - PLANOS**.
+El índice enlaza el PDF, mientras que los archivos originales asociados se
+conservan como adjuntos. Los anejos se renombran y renumeran según la selección.
+Los archivos ajenos a la entrega no se sobrescriben.
+La selección realizada y el nombre del maestro se guardan en el registro del
+proyecto y se restauran al volver a abrir la estructura documental.
 
 En **Configuración → Plantillas** puedes elegir una plantilla ODT y un logo JPEG.
 Si no seleccionas una plantilla para el maestro, se genera sin carátula,
@@ -146,11 +152,15 @@ Si eliges una plantilla, se conserva su carátula con los datos del proyecto,
 presupuesto, plazo y fecha. El logo de la plantilla se conserva salvo que
 selecciones otro. La plantilla elegida
 debe aportar la carátula, sus marcadores, cabeceras, pies, estilos y formato.
+Los documentos individuales utilizan la misma plantilla de cabecera para que
+esta coincida con la del maestro.
 No necesita contener una tabla de trazabilidad, filas de ejemplo ni un índice:
 la aplicación genera ambos con los documentos incluidos, en páginas propias que
-conservan el diseño de la plantilla sin alterar la carátula. El maestro
+conservan el diseño de la plantilla sin alterar la carátula. La hoja de
+trazabilidad se presenta en A4 apaisado. El maestro
 enlaza la memoria, los anejos, el pliego y el presupuesto como subdocumentos, y
-los archivos de planos desde el índice. Las rutas son relativas y se conserva la
+los PDF de planos desde el índice. El índice muestra en mayúsculas la memoria,
+el pliego y los listados del presupuesto. Las rutas son relativas y se conserva la
 estructura de carpetas al mover la entrega. Al abrir el maestro en LibreOffice,
 acepta la actualización de enlaces o utiliza **Herramientas → Actualizar →
 Vínculos** para incorporar los cambios de los subdocumentos.
@@ -249,8 +259,9 @@ numeración de página. Estas portadas pertenecen al ODM, no al ODT enlazado:
 se mantienen al actualizar o sustituir los textos de los anejos.
 Después del texto de cada portada se inserta un salto de página y comienza
 el documento vinculado. El índice del maestro referencia la página de la
-portada; el texto del enlace sigue abriendo el ODT correspondiente.
-Los planos externos conservan su enlace, sin asignarles páginas del maestro.
+portada; el texto del enlace sigue abriendo el ODT correspondiente. Cada plano
+se enlaza a su PDF vacío de una página; el archivo original asociado se conserva
+en la carpeta del plano.
 
 Los maestros generados antes de esta corrección conservan sus vínculos anteriores.
 Puedes corregirlos en LibreOffice o volver a generar la entrega, teniendo en

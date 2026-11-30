@@ -18,7 +18,8 @@ from .catalog import (
     PHOTOGRAPHIC_ANNEX_NUMBER, TECHNICAL_SHEET_ANNEX_NUMBER,
 )
 from .generation import (
-    generate_project_package, generated_at, default_master_name, suggested_destination,
+    generate_project_package, generated_at, generated_selection, default_master_name,
+    suggested_destination,
 )
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -44,6 +45,8 @@ class DocumentStructureWindow(QDialog):
         super().__init__(app)
         self.app = app
         self._generation_error = ""
+        self._selection_restore_error = ""
+        self._generation_available = False
         self.setWindowTitle(TOOL_LABEL)
         self.resize(1180, 760)
         layout = QVBoxLayout(self)
@@ -108,6 +111,12 @@ class DocumentStructureWindow(QDialog):
 
         self.tree.itemChanged.connect(self._update_selection)
         self.tree.currentItemChanged.connect(self._refresh_plan_file_button)
+        try:
+            self._restore_generated_selection()
+        except (OSError, ValueError) as exc:
+            self._selection_restore_error = (
+                f"No se pudo restaurar la selección documental guardada: {exc}"
+            )
         self.refresh_generation()
 
     def _open_project_standards(self) -> None:
@@ -151,10 +160,9 @@ class DocumentStructureWindow(QDialog):
                 "annex": True, "outline": outline,
             })
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEditable)
+            if outline:
+                item.setToolTip(0, "Apartados: " + "; ".join(outline))
             self._annexes.append(item)
-            for section in outline:
-                details = self._item(item, section, "Sección del archivo base")
-                self._disable(details, "El contenido se completará posteriormente desde la herramienta.")
             return True
         if is_plan:
             item = self._item(parent, title, "Solo carpeta; archivo gráfico opcional")
@@ -186,10 +194,8 @@ class DocumentStructureWindow(QDialog):
                 "fields": list(DOCUMENTATION_PROCEDURE_FIELDS),
             })
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEditable)
+            item.setToolTip(0, "Campos: " + "; ".join(DOCUMENTATION_PROCEDURE_FIELDS))
             self._annexes.append(item)
-            for field in DOCUMENTATION_PROCEDURE_FIELDS:
-                details = self._item(item, field, "Fila de la tabla del anejo")
-                self._disable(details, "El campo se incluirá como fila editable en la tabla del anejo.")
             return True
         if annex and entry.key in {PHOTOGRAPHIC_ANNEX_NUMBER, TECHNICAL_SHEET_ANNEX_NUMBER}:
             technical = entry.key == TECHNICAL_SHEET_ANNEX_NUMBER
@@ -219,15 +225,26 @@ class DocumentStructureWindow(QDialog):
             (self._annexes if annex else self._memory_documents).append(item)
             return True
 
+        if entry.key == "02 Anejos" or annex and entry.children:
+            heading = self._item(
+                parent, title, "Anejos disponibles en filas independientes",
+            )
+            self._disable(heading, "Encabezado informativo; los anejos se muestran debajo como filas.")
+            for child in entry.children:
+                self._add_entry(
+                    parent, child, document_number,
+                    annex=True, inherited_reason=inherited_reason or entry.external,
+                )
+            return True
+
         reason = entry.external or inherited_reason or "Apartado informativo."
         item = self._item(parent, title, reason if not entry.children else "")
         has_children = False
-        child_annex = annex or entry.key == "02 Anejos"
         child_reason = entry.external or inherited_reason
         for child in entry.children:
             has_children = self._add_entry(
                 item, child, document_number,
-                annex=child_annex, inherited_reason=child_reason,
+                annex=annex, inherited_reason=child_reason,
             ) or has_children
         if has_children:
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
@@ -238,7 +255,7 @@ class DocumentStructureWindow(QDialog):
     def refresh_generation(self) -> None:
         """Actualiza la disponibilidad de generación según el proyecto activo."""
         self._generation_available = False
-        self._generation_error = ""
+        self._generation_error = self._selection_restore_error
         project = self.app.project_path
         if project is None:
             self._generation_error = "Guarda el proyecto antes de generar la estructura documental."
@@ -250,6 +267,72 @@ class DocumentStructureWindow(QDialog):
             else:
                 self._generation_available = True
         self._refresh_copy_button()
+
+    def _find_saved_annex(self, saved: dict) -> QTreeWidgetItem | None:
+        """Localiza un anejo del catálogo por su identidad y esquema estables."""
+        for item in self._annexes:
+            data = item.data(0, ROLE)
+            if (
+                not isinstance(data, dict)
+                or data.get("kind") != saved["kind"]
+                or data.get("number") != saved["number"]
+            ):
+                continue
+            if saved["kind"] == "tool" and data.get("tool") != saved["tool"]:
+                continue
+            if saved["kind"] == "template" and data.get("outline") != saved["outline"]:
+                continue
+            return item
+        return None
+
+    def _find_saved_memory_document(self, saved: dict) -> QTreeWidgetItem | None:
+        """Localiza un apartado de memoria por su número de catálogo."""
+        return next(
+            (
+                item for item in self._memory_documents
+                if item.data(0, ROLE).get("number") == saved["number"]
+            ),
+            None,
+        )
+
+    def _restore_generated_selection(self) -> None:
+        """Restaura la última selección documental almacenada con el proyecto."""
+        project = self.app.project_path
+        if project is None:
+            return
+        selection = generated_selection(project)
+        if selection is None:
+            return
+        annex_items = [self._find_saved_annex(item) for item in selection["anejos"]]
+        memory_items = [
+            self._find_saved_memory_document(item) for item in selection["memoria"]
+        ]
+        plan_items = [
+            self._plans[item["numero"] - 1] if item["numero"] <= len(self._plans) else None
+            for item in selection["planos"]
+        ]
+        if any(item is None for item in (*annex_items, *memory_items, *plan_items)):
+            raise ValueError("La selección guardada contiene apartados que ya no están en el catálogo.")
+
+        self.master_name.setText(selection["nombre_maestro"])
+        for item, saved in zip(annex_items, selection["anejos"], strict=True):
+            item.setText(0, saved["title"])
+            item.setCheckState(0, Qt.CheckState.Checked)
+        for item, saved in zip(memory_items, selection["memoria"], strict=True):
+            item.setText(0, saved["title"])
+            item.setCheckState(0, Qt.CheckState.Checked)
+        for item, saved in zip(plan_items, selection["planos"], strict=True):
+            item.setText(0, saved["title"])
+            item.setData(0, FILE_ROLE, saved["file"])
+            item.setText(2, Path(saved["file"]).name if saved["file"] else "")
+            item.setCheckState(0, Qt.CheckState.Checked)
+        self._pptp_item.setCheckState(
+            0, Qt.CheckState.Checked if selection["pptp"] else Qt.CheckState.Unchecked,
+        )
+        self._budget_item.setCheckState(
+            0, Qt.CheckState.Checked
+            if selection["presupuesto"] else Qt.CheckState.Unchecked,
+        )
 
     def _set_subtree(self, item: QTreeWidgetItem, state: Qt.CheckState) -> None:
         """Marca solo opciones disponibles dentro de un grupo."""
@@ -420,20 +503,41 @@ class DocumentStructureWindow(QDialog):
         project = self.app.project_path
         if project is None:
             return
+        annexes = self._selected_annexes()
+        memory_documents = self._selected_memory_documents()
+        plans = self._selected_plans()
         pptp = bool(self._pptp_item and self._pptp_item.checkState(0) == Qt.CheckState.Checked)
         budget = bool(self._budget_item and self._budget_item.checkState(0) == Qt.CheckState.Checked)
+        selection = {
+            "anejos": annexes,
+            "memoria": memory_documents,
+            "planos": [
+                {
+                    "numero": index,
+                    "title": item.text(0).strip(),
+                    "file": item.data(0, FILE_ROLE) or "",
+                }
+                for index, item in enumerate(self._plans, 1)
+                if item.checkState(0) == Qt.CheckState.Checked
+            ],
+            "pptp": pptp,
+            "presupuesto": budget,
+        }
+        generation_succeeded = False
         try:
             master, _ = generate_project_package(
                 project, self.app, self.master_name.text(),
-                self._selected_annexes(), self._selected_plans(),
-                memory_documents=self._selected_memory_documents(),
+                annexes, plans, memory_documents=memory_documents,
                 include_pptp=pptp, include_budget=budget,
-                destination=destination,
+                destination=destination, selection=selection,
             )
+            generation_succeeded = True
         except (ImportError, OSError, ParseError, BadZipFile, ValueError) as exc:
             QMessageBox.critical(self, TOOL_LABEL, f"No se generó la documentación:\n{exc}")
             return
         finally:
+            if generation_succeeded:
+                self._selection_restore_error = ""
             self.refresh_generation()
         message_box = QMessageBox(self)
         message_box.setIcon(QMessageBox.Icon.Information)
