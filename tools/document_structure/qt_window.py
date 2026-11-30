@@ -6,7 +6,7 @@ from zipfile import BadZipFile
 from PySide6.QtCore import QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QFont, QPalette
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit,
+    QAbstractItemView, QCheckBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit,
     QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
 )
 
@@ -62,6 +62,9 @@ class DocumentStructureWindow(QDialog):
         self._standards_button.clicked.connect(self._open_project_standards)
         master_row.addWidget(self._standards_button)
         naming.addRow("Documento maestro (.odm)", master_row)
+        self._pending_macros_checkbox = QCheckBox("Incluir macro de búsqueda de pendientes")
+        self._pending_macros_checkbox.setChecked(True)
+        naming.addRow("", self._pending_macros_checkbox)
         layout.addLayout(naming)
 
         self.tree = QTreeWidget()
@@ -335,6 +338,7 @@ class DocumentStructureWindow(QDialog):
             raise ValueError("La selección guardada contiene apartados que ya no están en el catálogo.")
 
         self.master_name.setText(selection["nombre_maestro"])
+        self._pending_macros_checkbox.setChecked(selection["macros_pendientes"])
         for item, saved in zip(annex_items, selection["anejos"], strict=True):
             item.setText(0, saved["title"])
             item.setCheckState(0, Qt.CheckState.Checked)
@@ -580,6 +584,7 @@ class DocumentStructureWindow(QDialog):
                 include_pptp=pptp, include_budget=budget,
                 budget_reports=budget_reports,
                 include_budget_summary=budget_summary,
+                include_pending_macros=self._pending_macros_checkbox.isChecked(),
                 destination=destination, selection=selection,
             )
             generation_succeeded = True

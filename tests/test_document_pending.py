@@ -5,7 +5,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from xml.etree import ElementTree as ET
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from budget_reports import ReportSettings
 from odt_reports import _new_report, _tag
@@ -38,6 +38,64 @@ class DocumentPendingTests(unittest.TestCase):
         )
         self.assertEqual(macro_entries(entries["Basic/script-lc.xml"])["Basic/script-lc.xml"],
                          entries["Basic/script-lc.xml"])
+
+    def test_pending_macro_is_optional_and_preserves_template_libraries(self):
+        """Desmarcar no incorpora el navegador ni elimina macros de la plantilla."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "base.odt"
+            template = root / "plantilla.odt"
+            _new_report("Maestro", "Proyecto", ReportSettings()).write(source)
+            registry = (
+                b'<library:libraries xmlns:library="http://openoffice.org/2000/library">'
+                b'<library:library library:name="Personal" library:link="false"/>'
+                b'</library:libraries>'
+            )
+            with ZipFile(source) as original, ZipFile(template, "w", ZIP_DEFLATED) as result:
+                for info in original.infolist():
+                    data = original.read(info.filename)
+                    if info.filename == "META-INF/manifest.xml":
+                        manifest = ET.fromstring(data)
+                        ET.SubElement(manifest, _tag("manifest:file-entry"), {
+                            _tag("manifest:full-path"): "Basic/script-lc.xml",
+                            _tag("manifest:media-type"): "text/xml",
+                        })
+                        data = ET.tostring(manifest, encoding="utf-8", xml_declaration=True)
+                    result.writestr(info, data)
+                result.writestr("Basic/script-lc.xml", registry)
+                result.writestr("Basic/Personal/Main.xml", b"macros propias")
+            for enabled in (False, True):
+                target = root / f"maestro-{enabled}.odm"
+                write_project_master(
+                    template, target, fields={}, index_entries=[], traceability=[],
+                    links=[], folder=root, include_pending_macros=enabled,
+                )
+                with ZipFile(target) as archive:
+                    self.assertEqual(archive.read("Basic/Personal/Main.xml"), b"macros propias")
+                    names = archive.namelist()
+                    manifest = ET.fromstring(archive.read("META-INF/manifest.xml"))
+                    declared = {entry.get(_tag("manifest:full-path")) for entry in manifest}
+                    pending_files = {
+                        f"Basic/{LIBRARY_NAME}/script-lb.xml",
+                        f"Basic/{LIBRARY_NAME}/Main.xml",
+                    }
+                    self.assertEqual(pending_files.issubset(names), enabled)
+                    self.assertEqual(pending_files.issubset(declared), enabled)
+                    registry_data = archive.read("Basic/script-lc.xml")
+                    libraries = {
+                        node.get("{http://openoffice.org/2000/library}name")
+                        for node in ET.fromstring(registry_data)
+                    }
+                    self.assertIn("Personal", libraries)
+                    self.assertEqual(LIBRARY_NAME in libraries, enabled)
+            retained = root / "maestro-con-macros-previas.odm"
+            write_project_master(
+                target, retained, fields={}, index_entries=[], traceability=[],
+                links=[], folder=root, include_pending_macros=False,
+            )
+            with ZipFile(target) as original, ZipFile(retained) as result:
+                for path in macro_entries():
+                    self.assertEqual(result.read(path), original.read(path))
 
     def test_navigator_finds_navigates_and_refreshes_linked_documents(self):
         """Ejecuta Basic, el diálogo y sus eventos sin usar el perfil del usuario."""
@@ -85,14 +143,13 @@ class DocumentPendingTests(unittest.TestCase):
                     {"style": "P18", "text": "Primero", "href": "../primero.odt"},
                     {"style": "P18", "text": "Segundo", "href": "../segundo.odt"},
                 ], traceability=[], links=links, folder=root,
-                logo=Path(__file__).resolve().parents[1] / "iconos" / "Arranque.jpg",
             )
             with ZipFile(target) as archive:
                 content = ET.fromstring(archive.read("content.xml"))
                 self.assertEqual(
                     [link.text for link in content.iter(_tag("text:a"))
                      if link.get(_tag("xlink:href")) == SCRIPT_URI],
-                    ["Revisar pendientes del proyecto"],
+                    [],
                 )
                 manifest = ET.fromstring(archive.read("META-INF/manifest.xml"))
                 declared = {entry.get(_tag("manifest:full-path")) for entry in manifest}

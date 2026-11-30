@@ -32,7 +32,7 @@ from tools.document_structure.generation import (
     TECHNICAL_DOCUMENTS_FOLDER, default_master_name,
     generate_project_package, generated_at, generated_selection, receipt_path,
     suggested_document_directory, suggested_tool_annex_path,
-    _write_catalog_document, _write_memory_document,
+    _validate_saved_selection, _write_catalog_document, _write_memory_document,
 )
 from tools.document_structure.office import write_project_master
 from tools.document_structure.qt_window import FILE_ROLE, DocumentStructureWindow
@@ -1397,7 +1397,7 @@ class DocumentStructureTests(unittest.TestCase):
                     )
                     self.assertEqual(
                         ["".join(cell.itertext()) for cell in second_row],
-                        ["DOC01-A01", "GESTIÓN DE RESIDUOS", "", "Ana", "", ""],
+                        ["DOC01-A01", "ANEJO Nº 1 - GESTIÓN DE RESIDUOS", "", "Ana", "", ""],
                     )
                     for index, row in enumerate((first_row, second_row)):
                         self.assertEqual("".join(row[2].itertext()), "")
@@ -1890,6 +1890,8 @@ class DocumentStructureTests(unittest.TestCase):
                 self.assertTrue(app._write_project_file(project))
                 dialog = DocumentStructureWindow(app)
                 dialogs.append(dialog)
+                self.assertTrue(dialog._pending_macros_checkbox.isChecked())
+                dialog._pending_macros_checkbox.setChecked(False)
 
                 annex = next(
                     item for item in dialog._annexes
@@ -1924,6 +1926,7 @@ class DocumentStructureTests(unittest.TestCase):
                 saved = generated_selection(project)
                 self.assertIsNotNone(saved)
                 self.assertEqual(saved["nombre_maestro"], "Maestro guardado.odm")
+                self.assertFalse(saved["macros_pendientes"])
                 self.assertEqual(saved["planos"][0]["numero"], 4)
                 self.assertTrue(saved["resumen_presupuesto"])
                 self.assertFalse(saved["presupuesto"])
@@ -1942,6 +1945,8 @@ class DocumentStructureTests(unittest.TestCase):
                 )
                 with ZipFile(master_file) as archive:
                     master_content = ET.fromstring(archive.read("content.xml"))
+                    self.assertFalse(any(name.startswith("Basic/GestorPendientes/")
+                                         for name in archive.namelist()))
                 summary_entry = next(
                     paragraph for paragraph in master_content.iter(_tag("text:p"))
                     if "RESUMEN DEL PRESUPUESTO." in "".join(paragraph.itertext())
@@ -1956,6 +1961,7 @@ class DocumentStructureTests(unittest.TestCase):
                 reopened = DocumentStructureWindow(app)
                 dialogs.append(reopened)
                 self.assertEqual(reopened.master_name.text(), "Maestro guardado.odm")
+                self.assertFalse(reopened._pending_macros_checkbox.isChecked())
                 self.assertEqual(reopened._selected_annexes()[0]["title"], "Cartografía actualizada")
                 self.assertEqual(
                     reopened._selected_memory_documents()[0]["title"], "Antecedentes revisados",
@@ -1974,11 +1980,37 @@ class DocumentStructureTests(unittest.TestCase):
                 self.assertEqual(
                     reopened._budget_summary_item.checkState(0), Qt.CheckState.Checked,
                 )
+                reopened._pending_macros_checkbox.setChecked(True)
+                with (
+                    patch.object(QFileDialog, "getExistingDirectory", return_value=str(destination)),
+                    patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Yes),
+                    patch.object(QMessageBox, "exec", return_value=0),
+                    patch.object(QMessageBox, "critical") as failure,
+                ):
+                    reopened._copy_button.click()
+                failure.assert_not_called()
+                self.assertTrue(generated_selection(project)["macros_pendientes"])
+                with ZipFile(master_file) as archive:
+                    self.assertIn("Basic/GestorPendientes/Main.xml", archive.namelist())
+                reopened_again = DocumentStructureWindow(app)
+                dialogs.append(reopened_again)
+                self.assertTrue(reopened_again._pending_macros_checkbox.isChecked())
             finally:
                 for dialog in dialogs:
                     dialog.deleteLater()
                 app.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    def test_legacy_and_invalid_pending_macro_selection(self) -> None:
+        """Las selecciones antiguas conservan el valor predeterminado y se validan las nuevas."""
+        selection = {
+            "nombre_maestro": "Maestro.odm", "anejos": [], "memoria": [], "planos": [],
+            "pptp": False, "presupuesto": False,
+        }
+        self.assertTrue(_validate_saved_selection(selection)["macros_pendientes"])
+        selection["macros_pendientes"] = "false"
+        with self.assertRaisesRegex(ValueError, "opción de macros"):
+            _validate_saved_selection(selection)
 
     def test_plan_file_association_from_checklist(self) -> None:
         """Permite asociar un plano y genera la entrega en la raíz del proyecto."""
@@ -2076,6 +2108,23 @@ class DocumentStructureTests(unittest.TestCase):
                 self.assertTrue(dialog._copy_button.isEnabled())
                 with ZipFile(docs / "Maestro con plano.odm") as master:
                     content = ET.fromstring(master.read("content.xml"))
+                    traceability = next(
+                        table for table in content.iter(_tag("table:table"))
+                        if table.get(_tag("table:name")) == "ProjectTraceabilityTable"
+                    )
+                    plan_row = next(
+                        row for row in traceability.findall(_tag("table:table-row"))
+                        if "".join(row[0].itertext()) == "DOC02-P01"
+                    )
+                    plan_link = plan_row[1].find(".//" + _tag("text:a"))
+                    self.assertEqual(
+                        "".join(plan_row[1].itertext()),
+                        "PLANO Nº 01 - SITUACIÓN Y EMPLAZAMIENTO — PLANO.PDF",
+                    )
+                    self.assertEqual(
+                        unquote(plan_link.get(_tag("xlink:href"))),
+                        f"../{DOCUMENT_FOLDERS[1]}/{plan_pdf.name}",
+                    )
                     links = [
                         unquote(node.attrib[_tag("xlink:href")])
                         for node in content.iter(_tag("text:a"))
@@ -2086,7 +2135,7 @@ class DocumentStructureTests(unittest.TestCase):
                     plan_entry = next(
                         node for node in content.iter(_tag("text:a"))
                         if unquote(node.get(_tag("xlink:href"), "")).endswith(f"/{plan_pdf.name}")
-                        and "".join(node.itertext()).startswith("PLANO Nº")
+                        and "".join(node.itertext()).startswith("PLANO Nº 01.")
                     )
                     self.assertEqual(
                         "".join(plan_entry.itertext()), "PLANO Nº 01. SITUACIÓN Y EMPLAZAMIENTO",
@@ -2163,7 +2212,7 @@ class DocumentStructureTests(unittest.TestCase):
                         "title": "Topografía revisada",
                         "outline": ["Sistema de referencia", "Levantamiento"],
                     }],
-                    [],
+                    [{"title": "Plano n.º 1: Situación y Emplazamiento", "file": ""}],
                     memory_documents=[{
                         "number": "01",
                         "title": "Estado actual",
@@ -2308,6 +2357,10 @@ class DocumentStructureTests(unittest.TestCase):
                         code = "".join(cells[0].itertext())
                         title = "".join(cells[1].itertext())
                         self.assertEqual(title, title.upper())
+                        if code == "DOC01-A01":
+                            self.assertEqual(title, "ANEJO Nº 1 - TOPOGRAFÍA REVISADA")
+                        if code == "DOC02-P01":
+                            self.assertEqual(title, "PLANO Nº 01 - SITUACIÓN Y EMPLAZAMIENTO")
                         document_links = list(cells[1].iter(_tag("text:a")))
                         if code == "MAESTRO":
                             self.assertFalse(document_links)

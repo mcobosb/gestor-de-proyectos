@@ -125,7 +125,9 @@ def _master_content(xml: bytes, links: list[Path], folder: Path) -> bytes:
             typography = [
                 style for style in source_styles
                 if style.get(_tag("style:name"), "").startswith("ProjectTypography_")
-                or style.get(_tag("style:name")) in {"ProjectAnnexHeadingNumber", "ProjectAnnexHeadingTitle"}
+                or style.get(_tag("style:name")) in {
+                    "ProjectAnnexHeadingNumber", "ProjectAnnexHeadingTitle", "PPTPContentsBreak",
+                }
                 or (style.get(_tag("style:family")) in {"paragraph", "table-cell"}
                     and style_role(style.get(_tag("style:name"), ""), odt=True) == "table_header")
             ]
@@ -950,7 +952,9 @@ def _append_index_and_sections(
             typography = [
                 style for style in source_styles
                 if style.get(_tag("style:name"), "").startswith("ProjectTypography_")
-                or style.get(_tag("style:name")) in {"ProjectAnnexHeadingNumber", "ProjectAnnexHeadingTitle"}
+                or style.get(_tag("style:name")) in {
+                    "ProjectAnnexHeadingNumber", "ProjectAnnexHeadingTitle", "PPTPContentsBreak",
+                }
                 or (style.get(_tag("style:family")) in {"paragraph", "table-cell"}
                     and style_role(style.get(_tag("style:name"), ""), odt=True) == "table_header")
             ]
@@ -1051,6 +1055,7 @@ def write_project_master(
     text_styles=None,
     logo: Path | None = None,
     document_control_text: str = DOCUMENT_CONTROL_TEXT,
+    include_pending_macros: bool = True,
 ) -> None:
     """Construye el ODM con una plantilla elegida o una base sin cabecera ni pie."""
     if source is not None and not source.is_file():
@@ -1087,7 +1092,7 @@ def write_project_master(
         macros = macro_entries(
             original.read("Basic/script-lc.xml") if "Basic/script-lc.xml" in names else None,
             original.read(library_path) if library_path in names else None,
-        )
+        ) if include_pending_macros else {}
         template_content = ET.fromstring(original.read("content.xml"))
         template_styles = ET.fromstring(original.read("styles.xml"))
         if source is None:
@@ -1154,10 +1159,11 @@ def write_project_master(
                 declared_paths = {
                     entry.get(_tag("manifest:full-path")) for entry in manifest
                 }
-                for path, media_type in [
+                macro_paths = [
                     ("Basic/", "application/vnd.sun.star.basic-library"),
                     *((path, "text/xml") for path in macros),
-                ]:
+                ] if macros else []
+                for path, media_type in macro_paths:
                     if path not in declared_paths:
                         ET.SubElement(manifest, _tag("manifest:file-entry"), {
                             _tag("manifest:full-path"): path,

@@ -85,6 +85,9 @@ _TEXT = {
     "Nuevo capítulo": ("New chapter", "Nouveau chapitre"),
     "Subir": ("Move up", "Monter"),
     "Añadir referencia": ("Add reference", "Ajouter la référence"),
+    "Incluir macro de búsqueda de pendientes": (
+        "Include pending-items search macro", "Inclure la macro de recherche des éléments en attente",
+    ),
     "Resumen de la actuación": ("Work summary", "Résumé des travaux"),
     "Se toma inicialmente del resumen guardado en PPTP; puedes editarlo aquí.": (
         "Initially taken from the summary saved in PPTP; you can edit it here.",

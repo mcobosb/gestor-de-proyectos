@@ -19,6 +19,9 @@ def check_catalog_indices(document, expected):
     all_titles = {title for titles in expected for title in titles}
     for index, titles in zip(indices, expected):
         contents = index.Anchor.String
+        cursor = document.CurrentController.ViewCursor
+        cursor.gotoRange(index.Anchor.End, False)
+        index_page = cursor.Page
         for other in all_titles.difference(titles):
             assert other not in contents, (other, contents)
         for title in titles:
@@ -28,9 +31,10 @@ def check_catalog_indices(document, expected):
             search.SearchString = title
             found = document.findAll(search)
             assert found.Count >= 2, (title, found.Count)
-            cursor = document.CurrentController.ViewCursor
             cursor.gotoRange(found.getByIndex(found.Count - 1), False)
             assert int(match[1]) == cursor.Page, (title, match[1], cursor.Page)
+            if title == titles[0]:
+                assert cursor.Page > index_page, (title, index_page, cursor.Page)
 
 
 def check_master_page_references(document, count):
@@ -47,6 +51,16 @@ def check_master_page_references(document, count):
         cursor = document.CurrentController.ViewCursor
         cursor.gotoRange(document.Bookmarks.getByName(name).Anchor, False)
         assert int(field.getPresentation(False)) == cursor.Page, (name, field.getPresentation(False), cursor.Page)
+
+
+def heading_format(document, title):
+    """Obtiene el formato visible del encabezado, no de su entrada en el índice."""
+    search = document.createSearchDescriptor()
+    search.SearchString = title
+    found = document.findAll(search)
+    assert found.Count >= 2, (title, found.Count)
+    cursor = document.Text.createTextCursorByRange(found.getByIndex(found.Count - 1))
+    return (cursor.CharFontName, cursor.CharHeight, cursor.CharWeight, cursor.ParaAdjust)
 
 
 def check(target, expected):
@@ -79,8 +93,26 @@ def check(target, expected):
             property_value("Hidden", True), property_value("MacroExecutionMode", 0),
             property_value("UpdateDocMode", 0),
         ))
+        memory_format = None
+        if isinstance(expected, list):
+            standalone = desktop.loadComponentFromURL(
+                (target.parent / "memoria.odt").as_uri(), "_blank", 0, (
+                    property_value("Hidden", True), property_value("MacroExecutionMode", 0),
+                    property_value("UpdateDocMode", 0),
+                ),
+            )
+            try:
+                for index in standalone.DocumentIndexes:
+                    index.update()
+                standalone.TextFields.refresh()
+                standalone.refresh()
+                check_catalog_indices(standalone, expected[:1])
+                memory_format = heading_format(standalone, expected[0][0])
+            finally:
+                standalone.close(True)
         check_catalog_indices(document, expected if isinstance(expected, list) else list(expected.values()))
         if isinstance(expected, list):
+            assert heading_format(document, expected[0][0]) == memory_format
             check_master_page_references(document, len(expected))
         for refreshed in (False, True):
             if refreshed:
@@ -96,6 +128,7 @@ def check(target, expected):
             ))
             if isinstance(expected, list):
                 check_catalog_indices(document, expected)
+                assert heading_format(document, expected[0][0]) == memory_format
                 check_master_page_references(document, len(expected))
                 continue
             indices = {index.Name: index for index in document.DocumentIndexes}

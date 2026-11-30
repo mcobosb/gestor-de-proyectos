@@ -250,6 +250,10 @@ def _validate_saved_selection(selection: object) -> dict[str, object]:
         selection["resumen_presupuesto"] = False
     elif not isinstance(selection["resumen_presupuesto"], bool):
         raise ValueError("El registro de generación contiene una opción de resumen no válida.")
+    if "macros_pendientes" not in selection:
+        selection["macros_pendientes"] = True
+    elif not isinstance(selection["macros_pendientes"], bool):
+        raise ValueError("El registro de generación contiene una opción de macros no válida.")
     return selection
 
 
@@ -662,11 +666,14 @@ def generate_project_package(
     include_pptp: bool = False,
     include_budget: bool = False,
     include_budget_summary: bool = False,
+    include_pending_macros: bool = True,
     budget_reports: Sequence[str] | None = None,
     destination: Path | None = None,
     selection: Mapping[str, object] | None = None,
 ) -> tuple[Path, int]:
     """Genera la entrega técnica y reemplaza las salidas registradas."""
+    if not isinstance(include_pending_macros, bool):
+        raise ValueError("La opción de macros debe ser booleana.")
     receipt = receipt_path(project)
     lock = QLockFile(str(receipt.with_suffix(".lock")))
     lock.setStaleLockTime(0)
@@ -698,6 +705,7 @@ def generate_project_package(
         if selection is not None:
             saved_selection = dict(selection)
             saved_selection["nombre_maestro"] = master_name
+            saved_selection["macros_pendientes"] = include_pending_macros
             saved_selection = _validate_saved_selection(saved_selection)
         from budget_reports import REPORT_NAMES
 
@@ -838,7 +846,8 @@ def generate_project_package(
                         "annex_title": title.upper(),
                     })
                     traceability.append((
-                        f"DOC01-A{annex_number:02}", title, "", author, "", "",
+                        f"DOC01-A{annex_number:02}", f"ANEJO Nº {annex_number} - {title}",
+                        "", author, "", "",
                         _master_href(relative),
                     ))
                     doc01_index_items.append((title, relative))
@@ -924,9 +933,9 @@ def generate_project_package(
                         "style": "P20",
                         "href": _master_href(pdf_relative),
                     })
-                    document_title = (
-                        f"{title} — {relative_file.name}" if relative_file else title
-                    )
+                    document_title = f"PLANO Nº {index:02} - {title}"
+                    if relative_file:
+                        document_title += f" — {relative_file.name}"
                     traceability.append((
                         f"DOC02-P{index:02}", document_title, "", author, "", "",
                         _master_href(pdf_relative),
@@ -1017,6 +1026,7 @@ def generate_project_package(
                 index_entries=entries, traceability=traceability,
                 links=master_links, folder=stage / TECHNICAL_DOCUMENTS_FOLDER,
                 text_styles=settings.text_styles, logo=master_logo,
+                include_pending_macros=include_pending_macros,
                 document_control_text=document_control_text(
                     settings.project_disciplines, settings.document_standards,
                 ),

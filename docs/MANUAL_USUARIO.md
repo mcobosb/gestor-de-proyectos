@@ -171,6 +171,7 @@ la aplicación genera ambos con los documentos incluidos, en páginas propias qu
 conservan el diseño de la plantilla sin alterar la carátula. La hoja de
 trazabilidad se presenta en A4 apaisado con Arial Narrow de 10 pt; los nombres
 de documento aparecen en mayúsculas y enlazan con su archivo, excepto el maestro.
+Los anejos y planos incluyen su número y título completos en la tabla.
 Las columnas de fecha son más estrechas. Se evita un salto de página duplicado
 antes de esta hoja.
 
@@ -182,7 +183,8 @@ planos desde el índice. Los índices separados de los documentos 1, 2 y 4 no se
 insertan en el maestro. Las secciones y subsecciones de los ODT base se escriben
 en mayúsculas y se numeran como **1.**, **1.1**, etc., reiniciando la numeración
 en cada documento. Sus estilos conservan los de la plantilla y sus índices se
-actualizan independientemente.
+actualizan independientemente. La memoria y los anejos conservan en el maestro
+el salto de página entre su índice local y el contenido.
 Las rutas son relativas y se conserva la estructura de carpetas al mover la
 entrega. Al abrir el maestro en LibreOffice,
 acepta la actualización de enlaces o utiliza **Herramientas → Actualizar →
@@ -253,7 +255,10 @@ esta configuración: hay que regenerarlos, conservando antes las ediciones manua
 
 #### Revisión de textos pendientes en el ODM
 
-Estructura documental incorpora en los nuevos maestros una macro de revisión.
+La casilla **Incluir macro de búsqueda de pendientes**, activada por defecto,
+permite incluir o no la macro de revisión en los nuevos maestros. La opción se
+guarda con la selección generada. Al desmarcarla no se añade la macro; las macros
+que ya contenga la plantilla se conservan.
 El índice no añade un enlace para iniciarla. Puedes ejecutar
 **GestorPendientes.Main.ShowPending** desde el gestor de macros de LibreOffice;
 abre una ventana flotante con todos los marcadores `[PENDIENTE: descripción]` del maestro y sus
