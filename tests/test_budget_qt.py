@@ -96,9 +96,11 @@ class BudgetQtWindowTests(unittest.TestCase):
             patch("qt_app.QTimer.singleShot") as schedule,
             patch.object(self.application, "exec", return_value=0),
             patch.object(window, "showMaximized", wraps=window.showMaximized) as maximize,
+            patch.object(window, "open_latest_project", create=True) as open_latest,
         ):
             qt_app.main()
             maximize.assert_not_called()
+            open_latest.assert_not_called()
             self.assertTrue(splash.isVisible())
             callback = schedule.call_args.args[-1]
 
@@ -109,6 +111,7 @@ class BudgetQtWindowTests(unittest.TestCase):
             maximize.side_effect = maximize_without_splash
             callback()
             maximize.assert_called_once()
+            open_latest.assert_called_once()
 
     def test_startup_without_splash_maximizes_immediately(self) -> None:
         """La aplicación sigue arrancando si no puede cargar la imagen."""
@@ -120,7 +123,92 @@ class BudgetQtWindowTests(unittest.TestCase):
         ):
             qt_app.main()
             window_class.return_value.showMaximized.assert_called_once()
+            window_class.return_value.open_latest_project.assert_called_once()
             schedule.assert_not_called()
+
+    def test_startup_opens_latest_json_project(self) -> None:
+        """El arranque recupera el proyecto JSON más reciente sin modificarlo."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "proyecto.json"
+            original = json.dumps({
+                "title": "Último proyecto", "items": [{
+                    "code": "P1", "chapter": "01#", "unit": "ud",
+                    "summary": "Partida", "measurement": 2, "unit_price": 5,
+                }],
+            }, ensure_ascii=False)
+            project.write_text(original, encoding="utf-8")
+            (root / "proyectos_recientes.json").write_text(
+                json.dumps([str(project)]), encoding="utf-8"
+            )
+            with patch("budget_qt_window.user_data_directory", return_value=root):
+                window = BudgetMainWindow()
+                try:
+                    with patch("qt_app.BudgetMainWindow", return_value=window), patch(
+                        "qt_app.show_startup_splash", return_value=None
+                    ), patch.object(self.application, "exec", return_value=0):
+                        qt_app.main()
+                    self.assertEqual(window.project_path, project)
+                    self.assertEqual(window.project_title, "Último proyecto")
+                    self.assertEqual(window.budget_items[0].code, "P1")
+                    self.assertFalse(window.is_dirty)
+                    self.assertEqual(project.read_text(encoding="utf-8"), original)
+                finally:
+                    window.close()
+                    window.deleteLater()
+                    self.application.processEvents()
+
+    def test_latest_collaborative_project_and_missing_recent(self) -> None:
+        """Abre proyectos colaborativos y no recurre a anteriores si falta el último."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            root = Path(directory)
+            window = BudgetMainWindow()
+            try:
+                window.project_title = "Proyecto compartido"
+                window.budget_items = [ProjectItem("P", "01#", "ud", "Partida", 1, 10)]
+                window.chapter_order = ["01#"]
+                project = root / "colaborativo"
+                CollaborativeProjectStore.create_from_payload(project, window, ReportSettings())
+                window.project_title = None
+                window.budget_items = []
+                window.chapter_order = []
+                window.recent_projects = [root / "ausente", project]
+                with patch.object(window, "_open_recent_project") as open_recent:
+                    window.open_latest_project()
+                    open_recent.assert_not_called()
+                self.assertIsNone(window.project_path)
+                window.recent_projects = [project]
+                window.open_latest_project()
+                self.assertEqual(window.project_path, project)
+                self.assertEqual(window.project_title, "Proyecto compartido")
+                self.assertEqual(window.budget_items[0].code, "P")
+            finally:
+                window.is_dirty = False
+                window.close()
+                window.deleteLater()
+                self.application.processEvents()
+
+    def test_latest_project_reports_invalid_file(self) -> None:
+        """Un proyecto existente pero inválido informa del error y no carga datos."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                project = Path(directory) / "invalido.json"
+                project.write_text("{", encoding="utf-8")
+                window.recent_projects = [project]
+                with patch.object(QMessageBox, "critical") as error:
+                    window.open_latest_project()
+                    error.assert_called_once()
+                self.assertIsNone(window.project_path)
+                self.assertEqual(window.budget_items, [])
+            finally:
+                window.close()
+                window.deleteLater()
+                self.application.processEvents()
 
     def test_reference_pill_opens_context_and_launches_only_selected_link(self) -> None:
         """La píldora muestra el contexto de la herramienta sin abrir páginas por sí sola."""

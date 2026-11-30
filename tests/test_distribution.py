@@ -113,8 +113,8 @@ class DistributionTests(unittest.TestCase):
         )
         self.assertTrue({"tkinter", "PySide6"}.isdisjoint(imports))
 
-    def test_startup_does_not_load_adjacent_budget_or_recent_project(self):
-        """Arranca vacío aunque haya un presupuesto y un proyecto reciente junto al ejecutable."""
+    def test_window_construction_does_not_load_adjacent_budget_or_recent_project(self):
+        """Construir la ventana no carga presupuestos ni proyectos antes del arranque."""
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
             budget = folder / "ejemplo.bc3"

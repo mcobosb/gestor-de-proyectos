@@ -3751,6 +3751,11 @@ class BudgetMainWindow(QMainWindow):
             else:
                 self._load_project_file(path)
 
+    def open_latest_project(self) -> None:
+        """Abre el último proyecto utilizado solo si su ruta sigue disponible."""
+        if self.recent_projects and self.recent_projects[0].exists():
+            self._open_recent_project(self.recent_projects[0])
+
     def _read_recent_paths(self, path: Path, maximum: int) -> list[Path]:
         """Lee rutas absolutas válidas y limita el historial."""
         try:

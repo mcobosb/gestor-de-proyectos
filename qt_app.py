@@ -51,12 +51,14 @@ def main() -> int:
     window = BudgetMainWindow()
     if splash is None:
         window.showMaximized()
+        window.open_latest_project()
     else:
         def show_main_window() -> None:
             """Retira la imagen antes de mostrar la ventana maximizada."""
             splash.hide()
             window.showMaximized()
             splash.close()
+            window.open_latest_project()
 
         QTimer.singleShot(max(0, 1000 - elapsed.elapsed()), window, show_main_window)
     return app.exec()

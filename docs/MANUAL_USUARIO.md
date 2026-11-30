@@ -294,9 +294,9 @@ editados. La aplicación avisa antes de reemplazarlos en la carpeta elegida; los
 archivos ajenos a la entrega no se sobrescriben. Cada destino conserva su propio
 historial de generación en el registro guardado junto al proyecto.
 
-La aplicación arranca siempre sin proyecto ni bases cargadas, aunque conserve
-archivos de ejemplo en su carpeta. El historial de recientes y la configuración
-guardada se mantienen; los datos se rellenan al elegir un proyecto.
+Al arrancar, la aplicación abre el último proyecto utilizado si sigue disponible.
+Si no existe, comienza sin proyecto; no abre automáticamente proyectos anteriores
+ni archivos de ejemplo de su carpeta. Las bases de referencia se abren por separado.
 
 - **Archivo → Nuevo proyecto**: introduce un nombre y comienza un presupuesto vacío.
 - **Archivo → Importar presupuesto BC3…**: selecciona un BC3 de trabajo.
