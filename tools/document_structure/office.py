@@ -176,9 +176,16 @@ def _style_content(data: bytes, text_styles) -> bytes:
         automatic = ET.Element(_tag("office:automatic-styles"))
         root.insert(list(root).index(root.find(_tag("office:body"))), automatic)
 
+    source_styles = {
+        node.get(_tag("text:style-name"))
+        for node in root.iter(_tag("text:index-source-style"))
+    }
+
     def role(element):
         """Respeta el nivel de esquema y el título explícito de cada plantilla."""
         name = element.get(_tag("text:style-name"), "")
+        if name in source_styles:
+            return ""
         if name.startswith("ProjectTypography_"):
             return ""
         if "contents" in name.lower() or "caption" in name.lower():
@@ -912,7 +919,7 @@ def _append_index_and_sections(
             )
         else:
             _set_paragraph_text(paragraph, entry["text"], entry.get("href", ""))
-        target = targets.get(entry.get("href"))
+        target = targets.get(entry.get("page_href", entry.get("href")))
         if target is not None:
             ET.SubElement(paragraph, _tag("text:tab"))
             link = ET.SubElement(paragraph, _tag("text:a"), {
@@ -981,7 +988,7 @@ def _add_annex_covers(root, entries: list[dict[str, str]], links: list[Path]) ->
         _tag("style:family"): "paragraph",
     })
     ET.SubElement(title_style, _tag("style:paragraph-properties"), {
-        _tag("fo:text-align"): "end", _tag("fo:margin-top"): "0.6cm",
+        _tag("fo:text-align"): "end", _tag("fo:margin-top"): "0cm",
         _tag("fo:margin-bottom"): "0cm", _tag("fo:line-height"): "115%",
     })
     ET.SubElement(title_style, _tag("style:text-properties"), {

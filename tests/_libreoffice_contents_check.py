@@ -35,14 +35,15 @@ def check_catalog_indices(document, expected):
 
 def check_master_page_references(document, count):
     """Comprueba las referencias de página del índice general del maestro."""
-    references = {
-        field.SourceName: field
+    references = [
+        field
         for field in document.TextFields
         if field.supportsService("com.sun.star.text.TextField.GetReference")
         and field.SourceName.startswith("ProjectDocumentStart")
-    }
-    assert len(references) == count, len(references)
-    for name, field in references.items():
+    ]
+    assert len({field.SourceName for field in references}) == count, len(references)
+    for field in references:
+        name = field.SourceName
         cursor = document.CurrentController.ViewCursor
         cursor.gotoRange(document.Bookmarks.getByName(name).Anchor, False)
         assert int(field.getPresentation(False)) == cursor.Page, (name, field.getPresentation(False), cursor.Page)

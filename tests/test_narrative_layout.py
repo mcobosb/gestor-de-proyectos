@@ -95,6 +95,8 @@ class NarrativeLayoutTests(unittest.TestCase):
             write_project_master(
                 None, master, fields={}, traceability=[], links=links,
                 index_entries=[
+                    {"text": "Documento 1", "href": "../indice-externo.odt",
+                     "page_href": _master_link(links[0])},
                     {"text": "Memoria", "href": _master_link(links[0])},
                     {"text": "Anejo 1", "href": _master_link(links[1]),
                      "annex_number": "1", "annex_title": "Primero"},

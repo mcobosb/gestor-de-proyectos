@@ -16,6 +16,7 @@ from zipfile import ZipFile
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QCoreApplication, QEvent, QLockFile, Qt
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from budget_core import ProjectItem
@@ -79,8 +80,8 @@ class DocumentStructureTests(unittest.TestCase):
             }], settings)
 
             for path, expected in (
-                (annex, ["TemplateCustomHeading1"]),
-                (memory, ["TemplateCustomHeading1", "TemplateCustomHeading2"]),
+                (annex, ["CataloganejoHeading1"]),
+                (memory, ["CatalogMemoriaHeading1", "CatalogMemoriaHeading2"]),
             ):
                 with ZipFile(path) as archive:
                     content = ET.fromstring(archive.read("content.xml"))
@@ -93,13 +94,17 @@ class DocumentStructureTests(unittest.TestCase):
                 self.assertEqual(
                     [style.get(_tag("text:style-name"))
                      for style in content.iter(_tag("text:index-source-style"))],
-                    ["TemplateCustomHeading1", "TemplateCustomHeading2"],
+                    [expected[0], expected[0].removesuffix("1") + "2"],
                 )
                 defined_styles = {
-                    style.get(_tag("style:name"))
+                    style.get(_tag("style:name")): style
                     for style in styles_root.find(_tag("office:styles"))
                 }
-                self.assertTrue(set(expected) <= defined_styles)
+                for level, name in enumerate(expected, 1):
+                    self.assertEqual(
+                        defined_styles[name].get(_tag("style:parent-style-name")),
+                        f"TemplateCustomHeading{level}",
+                    )
 
     def test_traceability_table_uses_ten_point_arial_narrow(self) -> None:
         """La trazabilidad mantiene su tipografía fija aunque el proyecto configure otra."""
@@ -462,8 +467,8 @@ class DocumentStructureTests(unittest.TestCase):
             plans_document = master.parent / DOCUMENT_FOLDERS[1] / "Planos.odt"
             self.assertTrue(plans_document.is_file())
             expected_plan_pdfs = [
-                master.parent / DOCUMENT_FOLDERS[1] / "PLANO 01 - Situación.pdf",
-                master.parent / DOCUMENT_FOLDERS[1] / "PLANO 02 - Planta general.pdf",
+                master.parent / DOCUMENT_FOLDERS[1] / "PLANO 01 - SITUACIÓN.pdf",
+                master.parent / DOCUMENT_FOLDERS[1] / "PLANO 02 - PLANTA GENERAL.pdf",
             ]
             self.assertTrue(
                 (master.parent / DOCUMENT_FOLDERS[1] / "PLANO 01 - Situación" / plan.name).is_file(),
@@ -478,7 +483,7 @@ class DocumentStructureTests(unittest.TestCase):
                 plans_content = ET.fromstring(archive.read("content.xml"))
                 self.assertEqual(
                     [heading.text for heading in plans_content.iter(_tag("text:h"))],
-                    ["1. PLANO Nº 01. Situación", "2. PLANO Nº 02. Planta general"],
+                    ["1. PLANO Nº 01. SITUACIÓN", "2. PLANO Nº 02. PLANTA GENERAL"],
                 )
                 plans_toc = plans_content.find(".//" + _tag("text:table-of-content"))
                 self.assertIsNotNone(plans_toc)
@@ -487,7 +492,7 @@ class DocumentStructureTests(unittest.TestCase):
                         link.text for link in plans_toc.iter(_tag("text:a"))
                         if link.text and "PLANO Nº" in link.text
                     ],
-                    ["1. PLANO Nº 01. Situación", "2. PLANO Nº 02. Planta general"],
+                    ["1. PLANO Nº 01. SITUACIÓN", "2. PLANO Nº 02. PLANTA GENERAL"],
                 )
             with ZipFile(master) as archive:
                 content = ET.fromstring(archive.read("content.xml"))
@@ -544,13 +549,17 @@ class DocumentStructureTests(unittest.TestCase):
                 f"{_tag('text:p')}[@{_tag('text:style-name')}='ReportContentsTitle']",
             )
             self.assertEqual(index_title.text, "ÍNDICE")
+            self.assertEqual(
+                declared["ProjectAnnexCoverTitle"].find(_tag("style:paragraph-properties"))
+                .get(_tag("fo:margin-top")), "0cm",
+            )
             index_entries = [
                 node for node in body
                 if node.get(_tag("text:style-name"), "").startswith("PPTPContents")
             ]
             self.assertEqual(sum(
                 len(list(entry.iter(_tag("text:bookmark-ref")))) for entry in index_entries
-            ), 7)
+            ), 5)
             plan_entry = next(
                 node for node in index_entries if "PLANO Nº 01" in "".join(node.itertext())
             )
@@ -558,7 +567,7 @@ class DocumentStructureTests(unittest.TestCase):
             self.assertIsNotNone(plan_link)
             self.assertEqual(
                 unquote(plan_link.get(_tag("xlink:href"))),
-                f"../{DOCUMENT_FOLDERS[1]}/PLANO 01 - Situación.pdf",
+                f"../{DOCUMENT_FOLDERS[1]}/PLANO 01 - SITUACIÓN.pdf",
             )
             self.assertIsNone(plan_entry.find(".//" + _tag("text:bookmark-ref")))
             plans_document_entry = next(
@@ -767,7 +776,9 @@ class DocumentStructureTests(unittest.TestCase):
                 links = [node.get(_tag("xlink:href")) for node in content.iter(_tag("text:section-source"))]
                 self.assertEqual(
                     [urljoin(master.as_uri() + "/", link) for link in links],
-                    [(first / Path(path)).as_uri() for path in receipt["documentos"]],
+                    [(first / Path(path)).as_uri() for path in receipt["documentos"]
+                     if not Path(path).name.startswith("ÍNDICE DEL DOCUMENTO")
+                     and Path(path).name != "Planos.odt"],
                 )
                 first_master = master.read_bytes()
                 generate_project_package(project, window, "Maestro.odm", selection, [], destination=second)
@@ -1194,7 +1205,9 @@ class DocumentStructureTests(unittest.TestCase):
                             base = (folder / master.name).as_uri() + "/"
                             self.assertEqual(
                                 [urljoin(base, href) for href in section_hrefs],
-                                [(folder / path).as_uri() for path in document_paths],
+                                [(folder / path).as_uri() for path in document_paths
+                                 if not path.name.startswith("ÍNDICE DEL DOCUMENTO")
+                                 and path.name != "Planos.odt"],
                             )
                             self.assertEqual(
                                 {urljoin(base, href) for href in index_hrefs},
@@ -1304,7 +1317,7 @@ class DocumentStructureTests(unittest.TestCase):
                         "DOCUMENTO Nº 4. PRESUPUESTO.",
                     ):
                         self.assertIn(heading, visible)
-                    self.assertIn("ANEJO Nº 1. Gestión de residuos", visible)
+                    self.assertIn("ANEJO Nº 1. GESTIÓN DE RESIDUOS", visible)
                     self.assertIn("DOC01-A01", visible)
                     self.assertNotIn("REPORTAJE FOTOGRÁFICO", visible)
                     memory_index = next(
@@ -1315,7 +1328,7 @@ class DocumentStructureTests(unittest.TestCase):
                     self.assertIsNone(memory_index.find(_tag("text:tab")))
                     annex_index = next(
                         paragraph for paragraph in content.iter(_tag("text:p"))
-                        if "ANEJO Nº 1. Gestión de residuos" in "".join(paragraph.itertext())
+                        if "ANEJO Nº 1. GESTIÓN DE RESIDUOS" in "".join(paragraph.itertext())
                     )
                     self.assertEqual(annex_index.get(_tag("text:style-name")), "PPTPContents2")
                     self.assertIsNotNone(annex_index.find(_tag("text:tab")))
@@ -1323,7 +1336,7 @@ class DocumentStructureTests(unittest.TestCase):
                     annex_spans = annex_link.findall(_tag("text:span"))
                     self.assertEqual(
                         [span.text for span in annex_spans],
-                        ["ANEJO Nº 1. ", "Gestión de residuos"],
+                        ["ANEJO Nº 1. ", "GESTIÓN DE RESIDUOS"],
                     )
                     generated_styles = {
                         style.get(_tag("style:name")): style
@@ -1402,10 +1415,6 @@ class DocumentStructureTests(unittest.TestCase):
                     self.assertEqual(references, [
                         "../DOC01 - MEMORIA Y ANEJOS/"
                         "ANEJO 01 - Gestión de residuos.odt",
-                        "../DOC01 - MEMORIA Y ANEJOS/"
-                        "ÍNDICE DEL DOCUMENTO Nº 1. MEMORIA Y ANEJOS.odt",
-                        "../DOC04 - PRESUPUESTO/"
-                        "ÍNDICE DEL DOCUMENTO Nº 4. PRESUPUESTO.odt",
                     ])
                     body = content.find(f"{_tag('office:body')}/{_tag('office:text')}")
                     self.assertIsNotNone(body)
@@ -1414,7 +1423,7 @@ class DocumentStructureTests(unittest.TestCase):
                         if child.tag == _tag("text:section")
                         and child.get(_tag("text:name"), "").startswith("Documento vinculado ")
                     ]
-                    self.assertEqual(len(linked_sections), 3)
+                    self.assertEqual(len(linked_sections), 1)
                     previous = list(body)[list(body).index(linked_sections[0]) - 1]
                     self.assertEqual(
                         previous.get(_tag("text:style-name")),
@@ -1436,7 +1445,7 @@ class DocumentStructureTests(unittest.TestCase):
                     )
                     index_link = next(
                         node for node in content.iter(_tag("text:a"))
-                        if "ANEJO Nº 1. Gestión de residuos" in "".join(node.itertext())
+                        if "ANEJO Nº 1. GESTIÓN DE RESIDUOS" in "".join(node.itertext())
                     )
                     self.assertEqual(
                         unquote(index_link.get(_tag("xlink:href"), "")),
@@ -1834,6 +1843,35 @@ class DocumentStructureTests(unittest.TestCase):
                 app.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
+    def test_document_names_display_in_uppercase_without_changing_saved_text(self) -> None:
+        """Muestra todos los nombres en mayúsculas y conserva los títulos editados."""
+        QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            app = BudgetMainWindow()
+            window = DocumentStructureWindow(app)
+            try:
+                pending = [window.tree.topLevelItem(index)
+                           for index in range(window.tree.topLevelItemCount())]
+                while pending:
+                    item = pending.pop()
+                    self.assertEqual(item.font(0).capitalization(), QFont.Capitalization.AllUppercase)
+                    pending.extend(item.child(index) for index in range(item.childCount()))
+                annex = window._annexes[0]
+                annex.setText(0, "Fotografías revisadas")
+                annex.setCheckState(0, Qt.CheckState.Checked)
+                self.assertEqual(window._selected_annexes()[0]["title"], "Fotografías revisadas")
+                metrics = QFontMetrics(annex.font(0))
+                self.assertEqual(
+                    metrics.horizontalAdvance(annex.text(0)),
+                    metrics.horizontalAdvance("FOTOGRAFÍAS REVISADAS"),
+                )
+            finally:
+                window.deleteLater()
+                app.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
     def test_generated_structure_selection_is_saved_and_restored(self) -> None:
         """Guarda la estructura generada y restaura sus marcas y nombres al reabrir."""
         QApplication.instance() or QApplication([])
@@ -2031,7 +2069,8 @@ class DocumentStructureTests(unittest.TestCase):
                     {*DOCUMENT_FOLDERS, "Maestro con plano.odm"},
                 )
                 plan_pdf = next((docs / DOCUMENT_FOLDERS[1]).glob("PLANO 01 - *.pdf"))
-                plan_folder = plan_pdf.with_suffix("")
+                self.assertEqual(plan_pdf.name, "PLANO 01 - SITUACIÓN Y EMPLAZAMIENTO.pdf")
+                plan_folder = docs / DOCUMENT_FOLDERS[1] / "PLANO 01 - Situación y Emplazamiento"
                 self.assertEqual((plan_folder / source.name).read_bytes(), source.read_bytes())
                 self.assertFalse(list(plan_folder.glob("*.odt")))
                 self.assertTrue(dialog._copy_button.isEnabled())
@@ -2044,6 +2083,14 @@ class DocumentStructureTests(unittest.TestCase):
                     self.assertTrue(any(
                         link.endswith(f"/{plan_pdf.name}") for link in links
                     ))
+                    plan_entry = next(
+                        node for node in content.iter(_tag("text:a"))
+                        if unquote(node.get(_tag("xlink:href"), "")).endswith(f"/{plan_pdf.name}")
+                        and "".join(node.itertext()).startswith("PLANO Nº")
+                    )
+                    self.assertEqual(
+                        "".join(plan_entry.itertext()), "PLANO Nº 01. SITUACIÓN Y EMPLAZAMIENTO",
+                    )
                 with (
                     patch.object(
                         QMessageBox, "warning",
@@ -2144,50 +2191,62 @@ class DocumentStructureTests(unittest.TestCase):
                     content = ET.fromstring(archive.read("content.xml"))
                     visible = "".join(content.itertext())
                     self.assertIn("ANEJO Nº 1: TOPOGRAFÍA REVISADA", visible)
-                    self.assertIn("1. Sistema de referencia", visible)
-                    self.assertIn("2. Levantamiento", visible)
+                    self.assertIn("1. SISTEMA DE REFERENCIA", visible)
+                    self.assertIn("2. LEVANTAMIENTO", visible)
                     self.assertFalse(any(content.iter(_tag("table:table"))))
                     self.assertEqual(
                         [heading.get(_tag("text:style-name")) for heading in content.iter(_tag("text:h"))],
-                        ["Heading1", "Heading1"],
+                        ["CatalogAnejo01Heading1", "CatalogAnejo01Heading1"],
                     )
                     self.assertEqual(
                         [style.get(_tag("text:style-name"))
                          for style in content.iter(_tag("text:index-source-style"))],
-                        ["Heading1", "Heading2"],
+                        ["CatalogAnejo01Heading1", "CatalogAnejo01Heading2"],
                     )
                     styles = ET.fromstring(archive.read("styles.xml"))
                     heading = next(
                         style for style in styles.iter(_tag("style:style"))
-                        if style.get(_tag("style:name")) == "Heading1"
+                        if style.get(_tag("style:name")) == "CatalogAnejo01Heading1"
                     )
                     text_properties = heading.find(_tag("style:text-properties"))
                     self.assertIsNotNone(text_properties)
                     self.assertEqual(text_properties.get(_tag("fo:font-size")), "18pt")
                 with ZipFile(memory) as archive:
                     memory_content = ET.fromstring(archive.read("content.xml"))
+                    memory_styles = ET.fromstring(archive.read("styles.xml"))
                     visible = "".join(memory_content.itertext())
-                    self.assertIn("1. Estado actual", visible)
-                    self.assertIn("1.1 Situación e inventario", visible)
-                    self.assertIn("1.2 Deficiencias", visible)
-                    self.assertIn("2. Objeto del proyecto y antecedentes", visible)
-                    self.assertIn("2.1 Objeto y alcance", visible)
+                    self.assertIn("1. ESTADO ACTUAL", visible)
+                    self.assertIn("1.1 SITUACIÓN E INVENTARIO", visible)
+                    self.assertIn("1.2 DEFICIENCIAS", visible)
+                    self.assertIn("2. OBJETO DEL PROYECTO Y ANTECEDENTES", visible)
+                    self.assertIn("2.1 OBJETO Y ALCANCE", visible)
                     self.assertEqual(
                         [heading.get(_tag("text:style-name"))
                          for heading in memory_content.iter(_tag("text:h"))],
-                        ["Heading1", "Heading2", "Heading2", "Heading1", "Heading2", "Heading2"],
+                        ["CatalogMemoriaHeading1", "CatalogMemoriaHeading2", "CatalogMemoriaHeading2",
+                         "CatalogMemoriaHeading1", "CatalogMemoriaHeading2", "CatalogMemoriaHeading2"],
                     )
                     self.assertEqual(
                         [style.get(_tag("text:style-name"))
                          for style in memory_content.iter(_tag("text:index-source-style"))],
-                        ["Heading1", "Heading2"],
+                        ["CatalogMemoriaHeading1", "CatalogMemoriaHeading2"],
                     )
+                    named = {
+                        style.get(_tag("style:name")): style
+                        for style in memory_styles.iter(_tag("style:style"))
+                    }
+                    for name, size in (("CatalogMemoriaHeading1", "18pt"),
+                                       ("CatalogMemoriaHeading2", "12pt")):
+                        self.assertEqual(
+                            named[name].find(_tag("style:text-properties")).get(_tag("fo:font-size")),
+                            size,
+                        )
                 with ZipFile(master) as archive:
                     content = ET.fromstring(archive.read("content.xml"))
                     visible = "".join(content.itertext())
                     self.assertIn("DOC01-M01", visible)
                     self.assertIn("DOC01-A01", visible)
-                    self.assertIn("Estado actual", visible)
+                    self.assertIn("ESTADO ACTUAL", visible)
                     self.assertIn("TOPOGRAFÍA REVISADA", visible)
                     links = [
                         unquote(node.attrib[_tag("xlink:href")])
@@ -2195,6 +2254,22 @@ class DocumentStructureTests(unittest.TestCase):
                     ]
                     self.assertTrue(any(f"{MEMORY_DOCUMENT_TITLE}.odt" in link for link in links))
                     self.assertTrue(any("ANEJO 01 - Topografía revisada.odt" in link for link in links))
+                    self.assertFalse(any("ÍNDICE DEL DOCUMENTO" in link or "Planos.odt" in link
+                                         for link in links))
+                    for label, expected_ref in (
+                        ("DOCUMENTO Nº 1. MEMORIA Y ANEJOS.", "ProjectDocumentStart1"),
+                        ("DOCUMENTO Nº 4. PRESUPUESTO.", "ProjectDocumentStart3"),
+                    ):
+                        entry = next(
+                            paragraph for paragraph in content.iter(_tag("text:p"))
+                            if paragraph.get(_tag("text:style-name")) == "PPTPContents1"
+                            and paragraph.find(_tag("text:a")) is not None
+                            and "".join(paragraph.find(_tag("text:a")).itertext()) == label
+                        )
+                        self.assertEqual(
+                            entry.find(".//" + _tag("text:bookmark-ref")).get(_tag("text:ref-name")),
+                            expected_ref,
+                        )
                     memory_index = next(
                         paragraph for paragraph in content.iter(_tag("text:p"))
                         if (

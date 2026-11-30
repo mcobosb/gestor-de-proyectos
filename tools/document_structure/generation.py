@@ -17,9 +17,11 @@ from zipfile import BadZipFile
 from PySide6.QtCore import QLockFile
 
 from budget_project import atomic_json_write
+from document_styles import odt_typography
 from project_standards import document_control_text
 from tools._shared.document_layout import (
-    add_odt_blue_table_cells, add_odt_blue_table_headers, style_odt_blue_table,
+    add_odt_blue_table_cells, add_odt_blue_table_headers, add_odt_narrative_styles,
+    style_odt_blue_table,
     template_paragraph_styles,
 )
 from .catalog import (
@@ -458,13 +460,42 @@ def _new_catalog_document(app, title: str, settings, *, annex_number: int | None
     return document
 
 
-def _catalog_heading_styles(document) -> dict[int, str]:
-    """Reutiliza los niveles de título de la plantilla y completa los ausentes."""
+def _catalog_heading_styles(document, prefix: str) -> dict[int, str]:
+    """Crea estilos locales que heredan los niveles de la plantilla."""
+    from odt_reports import _tag
+
     template_styles = template_paragraph_styles(document.template_header)
-    return {
-        level: template_styles.get(f"heading{level}", f"Heading{level}")
-        for level in (1, 2)
-    }
+    add_odt_narrative_styles(document, prefix, heading_levels=2)
+    styles = {level: f"{prefix}Heading{level}" for level in (1, 2)}
+    for level, name in styles.items():
+        style = next(style for style in document.automatic_styles
+                     if style.get(_tag("style:name")) == name)
+        style.set(_tag("style:next-style-name"), template_styles.get("body", "ReportBody"))
+        odt_typography(style, document.layout.text_styles.get(f"heading{level}", {}), _tag)
+    document.name_text_styles({
+        name: f"{prefix} - Título {level}" for level, name in styles.items()
+    })
+    return styles
+
+
+def _catalog_style_prefix(target: Path) -> str:
+    """Identifica cada índice con un nombre legible y estable."""
+    stem = target.stem
+    annex = re.match(r"ANEJO\s+(\d+)\b", stem, re.IGNORECASE)
+    if annex:
+        return f"CatalogAnejo{annex.group(1)}"
+    name = "".join(char if char.isalnum() else "_" for char in stem).strip("_")
+    if not name:
+        raise ValueError("El documento necesita un nombre válido para sus estilos.")
+    return f"Catalog{name}"
+
+
+def _plan_title(value: str) -> str:
+    """Elimina la numeración de catálogo que se añade de nuevo al generar."""
+    return re.sub(
+        r"^\s*plano\s*(?:n(?:[.º°o]|\.º)*\s*)?\d+\s*[:.\-–—]\s*",
+        "", value, flags=re.IGNORECASE,
+    ).strip()
 
 
 def _insert_catalog_contents(
@@ -511,9 +542,9 @@ def _write_catalog_document(
     ):
         raise ValueError(f"El documento «{title}» no tiene un esquema válido.")
     document = _new_catalog_document(app, title, settings, annex_number=annex_number)
-    styles = _catalog_heading_styles(document)
+    styles = _catalog_heading_styles(document, _catalog_style_prefix(target))
     headings = [
-        (1, f"{index + 1}. {section.strip()}")
+        (1, f"{index + 1}. {section.strip().upper()}")
         for index, section in enumerate(outline)
     ]
     for index, (_, section) in enumerate(headings):
@@ -593,10 +624,10 @@ def _write_memory_document(app, target: Path, sections: list[dict[str, object]],
     document = _new_catalog_document(app, MEMORY_DOCUMENT_TITLE, settings)
     if not sections:
         raise ValueError("Selecciona al menos una sección para generar la memoria.")
-    styles = _catalog_heading_styles(document)
+    styles = _catalog_heading_styles(document, "CatalogMemoria")
     headings = []
     for section_number, section in enumerate(sections, 1):
-        title = str(section.get("title", "")).strip()
+        title = str(section.get("title", "")).strip().upper()
         outline = section.get("outline", [])
         if not title or not isinstance(outline, list) or any(
             not isinstance(subsection, str) or not subsection.strip()
@@ -609,7 +640,7 @@ def _write_memory_document(app, target: Path, sections: list[dict[str, object]],
         )
         headings.append((1, f"{section_number}. {title}"))
         for subsection_number, subsection in enumerate(outline, 1):
-            numbered_subsection = f"{section_number}.{subsection_number} {subsection.strip()}"
+            numbered_subsection = f"{section_number}.{subsection_number} {subsection.strip().upper()}"
             document.heading(
                 numbered_subsection, level=2, style=styles[2],
                 bookmark=f"PPTPHeading{len(headings)}",
@@ -704,6 +735,7 @@ def generate_project_package(
             ("MAESTRO", master_name, "", author, "", "", ""),
         ]
         linked_documents: list[Path] = []
+        standalone_indexes: set[Path] = set()
         doc01_index_items: list[tuple[str, Path]] = []
         tool_annexes: dict[str, dict[str, str]] = {}
         plan_directories: list[Path] = []
@@ -799,11 +831,11 @@ def generate_project_package(
                     renumber_annex(target, previous, annex_number)
                     linked_documents.append(relative)
                     entries.append({
-                        "text": f"ANEJO Nº {annex_number}. {title}",
+                        "text": f"ANEJO Nº {annex_number}. {title.upper()}",
                         "style": "P19",
                         "href": _master_href(relative),
                         "annex_number": str(annex_number),
-                        "annex_title": title,
+                        "annex_title": title.upper(),
                     })
                     traceability.append((
                         f"DOC01-A{annex_number:02}", title, "", author, "", "",
@@ -821,14 +853,17 @@ def generate_project_package(
                     doc01_index_items, settings,
                 )
                 linked_documents.append(doc01_index_relative)
+                standalone_indexes.add(doc01_index_relative)
                 doc01_index_href = _master_href(doc01_index_relative)
                 entries[0]["href"] = doc01_index_href
+                if doc01_index_items:
+                    entries[0]["page_href"] = _master_href(doc01_index_items[0][1])
                 traceability.append((
                     "DOC01-IND", doc01_index_title, "", author, "", "",
                     doc01_index_href,
                 ))
 
-                plan_titles = [str(plan.get("title", "")).strip() for plan in plans]
+                plan_titles = [_plan_title(str(plan.get("title", ""))) for plan in plans]
                 for index, title in enumerate(plan_titles, 1):
                     if not title:
                         raise ValueError(f"Indica el nombre del plano seleccionado número {index}.")
@@ -844,12 +879,13 @@ def generate_project_package(
                         stage / plans_document_relative,
                         "DOCUMENTO Nº 2: Planos",
                         [
-                            f"PLANO Nº {index:02}. {title}"
+                            f"PLANO Nº {index:02}. {title.upper()}"
                             for index, title in enumerate(plan_titles, 1)
                         ],
                         settings,
                     )
                     linked_documents.append(plans_document_relative)
+                    standalone_indexes.add(plans_document_relative)
 
                 entries.append({
                     "text": "DOCUMENTO Nº 2. PLANOS.",
@@ -868,10 +904,10 @@ def generate_project_package(
                     (stage / relative_dir).mkdir(parents=True, exist_ok=True)
                     pdf_relative = (
                         Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[1]
-                        / (_safe_component(f"PLANO {index:02} - {title}") + ".pdf")
+                        / (_safe_component(f"PLANO {index:02} - {title.upper()}") + ".pdf")
                     )
                     _write_blank_plan_pdf(
-                        stage / pdf_relative, f"PLANO Nº {index:02}. {title}",
+                        stage / pdf_relative, f"PLANO Nº {index:02}. {title.upper()}",
                     )
                     plan_pdfs.append(pdf_relative)
                     source_text = str(plan.get("file", "")).strip()
@@ -884,7 +920,7 @@ def generate_project_package(
                         shutil.copy2(source, stage / relative_file)
                         plan_files.append(relative_file)
                     entries.append({
-                        "text": f"PLANO Nº {index:02}. {title}",
+                        "text": f"PLANO Nº {index:02}. {title.upper()}",
                         "style": "P20",
                         "href": _master_href(pdf_relative),
                     })
@@ -951,8 +987,11 @@ def generate_project_package(
                     doc04_index_items, settings,
                 )
                 linked_documents.append(doc04_index_relative)
+                standalone_indexes.add(doc04_index_relative)
                 doc04_index_href = _master_href(doc04_index_relative)
                 doc04_entry["href"] = doc04_index_href
+                if doc04_index_items:
+                    doc04_entry["page_href"] = _master_href(doc04_index_items[0][1])
                 traceability.append((
                     "DOC04-IND", doc04_index_title, "", author, "", "",
                     doc04_index_href,
@@ -971,7 +1010,7 @@ def generate_project_package(
             )
             master_links = [
                 path.relative_to(Path(TECHNICAL_DOCUMENTS_FOLDER))
-                for path in linked_documents
+                for path in linked_documents if path not in standalone_indexes
             ]
             write_project_master(
                 master_template, stage / master_relative, fields=master_fields,

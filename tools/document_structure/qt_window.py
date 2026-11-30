@@ -4,7 +4,7 @@ from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt
-from PySide6.QtGui import QPalette
+from PySide6.QtGui import QFont, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit,
     QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -131,6 +131,9 @@ class DocumentStructureWindow(QDialog):
     def _item(self, parent, title: str, availability: str) -> QTreeWidgetItem:
         """Inserta una fila y conserva los metadatos de generación en el árbol."""
         item = QTreeWidgetItem(parent, [title, availability, ""])
+        font = item.font(0)
+        font.setCapitalization(QFont.Capitalization.AllUppercase)
+        item.setFont(0, font)
         for column in range(3):
             item.setSizeHint(column, QSize(0, 52))
         item.setCheckState(0, Qt.CheckState.Unchecked)

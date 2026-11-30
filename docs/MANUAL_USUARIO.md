@@ -108,6 +108,7 @@ Las páginas se abren en el navegador solo al pulsar un enlace.
 En **Herramientas → Estructura documental** puedes preparar la entrega del
 proyecto. Guarda el proyecto, selecciona los apartados de memoria, anejos y
 documentos que quieras incluir, y edita los nombres directamente en el árbol.
+Los nombres se muestran en mayúsculas sin alterar el texto guardado ni el que editas.
 El apartado **1.2. Anejos a la Memoria** agrupa los anejos en un desplegable;
 el reportaje fotográfico y la ficha técnica aparecen primero. En **1.1. Memoria
 Descriptiva y Justificativa** puedes marcar **Resumen del presupuesto**: se crea
@@ -129,7 +130,7 @@ y estilos configurados para el proyecto, pero sin importar datos de las
 herramientas. La memoria reúne sus secciones seleccionadas en un único documento;
 cada anejo se genera por separado. Después, completa los campos necesarios desde
 la herramienta correspondiente. Para cada plano se crea una carpeta y un PDF
-vacío de una página, llamado **PLANO NN - nombre del plano.pdf** y enlazado desde
+vacío de una página, llamado **PLANO NN - NOMBRE DEL PLANO.pdf** y enlazado desde
 el índice del maestro. Si asocias un archivo gráfico, se conserva como adjunto
 en la carpeta del plano; si no, queda indicado en la trazabilidad. Las antiguas
 plantillas ODT no se restauran.
@@ -177,8 +178,11 @@ El índice general enlaza **DOCUMENTO Nº 1** con el índice ODT de memoria y an
 y **DOCUMENTO Nº 4** con el índice ODT del presupuesto. Ambos índices enlazan los
 documentos generados de su apartado. El maestro también incluye la memoria, los
 anejos, el pliego y los informes del presupuesto como subdocumentos, y los PDF de
-planos desde el índice. Las secciones y subsecciones de los ODT base se numeran
-como **1.**, **1.1**, etc., reiniciando la numeración en cada documento.
+planos desde el índice. Los índices separados de los documentos 1, 2 y 4 no se
+insertan en el maestro. Las secciones y subsecciones de los ODT base se escriben
+en mayúsculas y se numeran como **1.**, **1.1**, etc., reiniciando la numeración
+en cada documento. Sus estilos conservan los de la plantilla y sus índices se
+actualizan independientemente.
 Las rutas son relativas y se conserva la estructura de carpetas al mover la
 entrega. Al abrir el maestro en LibreOffice,
 acepta la actualización de enlaces o utiliza **Herramientas → Actualizar →
