@@ -9,7 +9,7 @@ from urllib.parse import quote, unquote
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from odt_reports import _MASTER_INDEX_FIELD, _NAMESPACES, _WRITER_NAMESPACE, _tag
+from odt_reports import _BUDGET_PRICE_PAGE_PREFIX, _MASTER_INDEX_FIELD, _NAMESPACES, _WRITER_NAMESPACE, _tag
 from document_styles import style_odt_paragraphs, style_odt_tree, style_role
 from report_layout import (
     _fit_logo_size, _logo_marker_paragraphs, _read_default_report_logo, _template_length_to_points,
@@ -956,6 +956,61 @@ def _add_document_master_pages(
         masters.append(page)
 
 
+def _add_budget_price_headers(root) -> None:
+    """Conserva las columnas de precios bajo la cabecera propia del maestro."""
+    from budget_reports import REPORT_NAMES
+    from odt_reports import _OdtReport
+    from report_layout import budget_report_columns
+
+    report = _OdtReport("", "", "")
+    report.header_columns, report.header_ratios = budget_report_columns(REPORT_NAMES[1])
+    generated = ET.fromstring(report._styles_xml())
+    source_styles = generated.find(_tag("office:automatic-styles"))
+    source_page = generated.find(f"{_tag('office:master-styles')}/{_tag('style:master-page')}")
+    table = (
+        source_page.find(f"{_tag('style:header')}/{_tag('table:table')}")
+        if source_page is not None else None
+    )
+    automatic = root.find(_tag("office:automatic-styles"))
+    masters = root.find(_tag("office:master-styles"))
+    if source_styles is None or table is None or automatic is None or masters is None:
+        raise ValueError("No se pudieron preparar las cabeceras de los cuadros de precios.")
+    references = {
+        node.get(_tag("table:style-name")) for node in table.iter()
+        if node.get(_tag("table:style-name"))
+    }
+    styles = {style.get(_tag("style:name")): style for style in source_styles}
+    names = {name: f"ProjectBudgetPriceHeader_{name}" for name in references}
+    for name in sorted(references):
+        if name not in styles:
+            raise ValueError(f"No se encontró el estilo de cabecera de precios: {name}")
+        style = deepcopy(styles[name])
+        style.set(_tag("style:name"), names[name])
+        automatic.append(style)
+    for section in (1, 2):
+        page = next((
+            page for page in masters.findall(_tag("style:master-page"))
+            if page.get(_tag("style:name")) == f"{_BUDGET_PRICE_PAGE_PREFIX}{section}"
+        ), None)
+        if page is None:
+            raise ValueError("No se encontró la página del cuadro de precios.")
+        headers = [
+            header for name in ("style:header", "style:header-first", "style:header-left", "style:header-right")
+            if (header := page.find(_tag(name))) is not None
+        ]
+        if not headers:
+            headers = [ET.Element(_tag("style:header"))]
+            page.insert(0, headers[0])
+        for index, header in enumerate(headers):
+            copy = deepcopy(table)
+            copy.set(_tag("table:name"), f"ProjectBudgetPriceHeader{section}_{index}")
+            for node in copy.iter():
+                name = node.get(_tag("table:style-name"))
+                if name in names:
+                    node.set(_tag("table:style-name"), names[name])
+            header.append(copy)
+
+
 def _style_document_page_breaks(root, master_page_names: list[str]) -> None:
     """Inicia cada documento enlazado en una página con su pie correspondiente."""
     body = root.find(f"{_tag('office:body')}/{_tag('office:text')}")
@@ -1452,6 +1507,23 @@ def write_project_master(
          f"DOCUMENTO Nº {entry['cover']} - {document_names[entry['cover']]}")
         for entry in index_entries if entry.get("cover") in document_names
     ]
+    from budget_reports import REPORT_NAMES
+
+    price_report = REPORT_NAMES[1].upper()
+    price_links = {
+        entry.get("href") for entry in index_entries
+        if entry.get("text", "").strip().rstrip(". ").upper() == price_report
+    }
+    has_price_report = False
+    for index, path in enumerate(links):
+        if path.parts[0].startswith("DOC04") and _master_link(path) in price_links:
+            extra_pages.extend(
+                (f"{_BUDGET_PRICE_PAGE_PREFIX}{section}", footer_titles[index])
+                for section in (1, 2)
+            )
+            master_page_names[index] = f"{_BUDGET_PRICE_PAGE_PREFIX}1"
+            has_price_report = True
+            break
     for entry in index_entries:
         if "plan" in entry:
             number, _, title = entry["text"].partition(". ")
@@ -1542,6 +1614,8 @@ def write_project_master(
                     _add_document_master_pages(
                         root, footer_titles, extra_pages, base_page_name=document_page,
                     )
+                    if has_price_report:
+                        _add_budget_price_headers(root)
                 data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
             elif name == "META-INF/manifest.xml":
                 manifest = ET.fromstring(data)

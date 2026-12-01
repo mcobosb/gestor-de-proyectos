@@ -834,7 +834,7 @@ class ReportLayoutTests(unittest.TestCase):
                 for name in ("TableHeader", "TableHeaderRight"):
                     props = named[name].find(_tag("style:text-properties"))
                     self.assertEqual(props.get(_tag("fo:font-family")), font)
-                for page_name in ("Section1", "Section2"):
+                for page_name in ("Standard", "ProjectBudgetPricePage2"):
                     page = next(page for page in styles.iter(_tag("style:master-page"))
                                 if page.get(_tag("style:name")) == page_name)
                     paragraphs = [p for p in page.iter(_tag("text:p"))
@@ -998,9 +998,10 @@ class ReportLayoutTests(unittest.TestCase):
         with ZipFile(odt) as archive:
             styles = ElementTree.fromstring(archive.read("styles.xml"))
         for section in (1, 2):
+            page_name = "Standard" if section == 1 else "ProjectBudgetPricePage2"
             page = next(
                 node for node in styles.iter(_tag("style:master-page"))
-                if node.get(_tag("style:name")) == f"Section{section}"
+                if node.get(_tag("style:name")) == page_name
             )
             footer = page.find(_tag("style:footer"))
             self.assertIn(f"CUADRO DE PRECIOS {section}", "".join(footer.itertext()))

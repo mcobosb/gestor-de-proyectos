@@ -30,6 +30,7 @@ from report_layout import (
 
 
 _ODF_MIMETYPE = "application/vnd.oasis.opendocument.text"
+_BUDGET_PRICE_PAGE_PREFIX = "ProjectBudgetPricePage"
 _MASTER_INDEX_FIELD = "ProjectMasterHideLocalIndexes"
 _WRITER_NAMESPACE = "http://openoffice.org/2004/writer"
 _NAMESPACES = {
@@ -97,9 +98,11 @@ class _OdtReport:
         body = ET.SubElement(self.content_root, _tag("office:body"))
         self.body = ET.SubElement(body, _tag("office:text"))
 
-    def section(self, title: str) -> None:
+    def section(self, title: str, *, page_name: str = "") -> None:
         """Cambia la cabecera repetida al comenzar un nuevo cuadro de precios."""
-        self.current_page = f"Section{len(self.page_titles)}"
+        self.current_page = page_name or f"Section{len(self.page_titles)}"
+        if self.current_page in self.page_titles:
+            raise ValueError(f"El estilo de página ya existe: {self.current_page}")
         self.page_titles[self.current_page] = title
         self.pending_page_break = bool(len(self.body))
 
@@ -1159,8 +1162,11 @@ def append_report_odt(app, report: str, document, *, embedded: bool = False) -> 
                 document.space(4 * 72 / 25.4)
     else:
         for section in ((1, 2) if report == "Cuadro de precios 1 y 2 por capítulos" else (0,)):
-            if section:
-                document.section(f"CUADRO DE PRECIOS {section}")
+            if section and (section != 1 or embedded):
+                document.section(
+                    f"CUADRO DE PRECIOS {section}",
+                    page_name=f"{_BUDGET_PRICE_PAGE_PREFIX}{section}",
+                )
             for chapter_index, (code, items) in enumerate(groups):
                 chapter(code, new_page=chapter_index > 0)
                 for item in items:

@@ -1,4 +1,5 @@
 """Pruebas de la entrega documental, la carátula ODT y el índice."""
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -71,7 +72,9 @@ class DocumentStructureTests(unittest.TestCase):
             template = root / "master-template.odt"
             original_template = root / "original-template.odt"
             report_template = root / "report-template.odt"
-            _new_report("CABECERA MAESTRA", "Proyecto", ReportSettings()).write(original_template)
+            template_source = _new_report("CABECERA MAESTRA", "Proyecto", ReportSettings())
+            template_source.footer = "PIE BASE"
+            template_source.write(original_template)
             with ZipFile(original_template) as original, ZipFile(template, "w") as rewritten:
                 for entry in original.infolist():
                     data = original.read(entry.filename)
@@ -81,6 +84,14 @@ class DocumentStructureTests(unittest.TestCase):
                         for style in list(named):
                             if style.get(_tag("style:name")) in {"TableHeader", "TableHeaderRight"}:
                                 named.remove(style)
+                        for page in styles.iter(_tag("style:master-page")):
+                            for role in ("header", "footer"):
+                                part = page.find(_tag(f"style:{role}"))
+                                if part is not None:
+                                    for variant in (f"style:{role}-left", f"style:{role}-first"):
+                                        copy = deepcopy(part)
+                                        copy.tag = _tag(variant)
+                                        page.insert(list(page).index(part) + 1, copy)
                         data = ET.tostring(styles, encoding="utf-8")
                     rewritten.writestr(entry, data)
             report_source = _new_report("CABECERA INFORME", "Proyecto", ReportSettings())
@@ -122,6 +133,13 @@ class DocumentStructureTests(unittest.TestCase):
                 for name in ("TableHeader", "TableHeaderRight"):
                     properties = named[name].find(_tag("style:text-properties"))
                     self.assertEqual(properties.get(_tag("fo:font-family")), "Arial Narrow")
+                for number in (1, 2):
+                    page = next(page for page in styles.iter(_tag("style:master-page"))
+                                if page.get(_tag("style:name")) == f"ProjectBudgetPricePage{number}")
+                    for name in ("style:header", "style:header-first", "style:header-left"):
+                        header = page.find(_tag(name))
+                        self.assertIn("RESUMEN", " ".join(header.itertext()))
+                        self.assertIn("PRECIO", " ".join(header.itertext()))
             for index, (report, path) in enumerate(zip(reports, links)):
                 app.budget_items = [
                     ProjectItem(
@@ -135,7 +153,7 @@ class DocumentStructureTests(unittest.TestCase):
             subprocess.run(
                 [soffice, f"-env:UserInstallation={(root / 'standalone-profile').as_uri()}",
                  "--headless", "--convert-to", "pdf", "--outdir", str(root),
-                 str(root / links[0])],
+                 str(root / links[0]), str(root / links[4])],
                 check=True, capture_output=True, timeout=90,
             )
             standalone_pages = [
@@ -147,6 +165,18 @@ class DocumentStructureTests(unittest.TestCase):
             for page in standalone_pages:
                 self.assertIn("CABECERA INFORME", page)
                 self.assertRegex(page, r"MEDICIONES - \d+")
+            standalone_prices = [
+                " ".join((page.extract_text() or "").split())
+                for page in PdfReader(root / "informe-4.pdf").pages
+                if "PARTIDA4" in (page.extract_text() or "")
+            ]
+            self.assertGreaterEqual(len(standalone_prices), 4)
+            for section in (1, 2):
+                self.assertTrue(any(
+                    f"CUADRO DE PRECIOS {section} Proyecto" in page
+                    and re.search(rf"CUADRO DE PRECIOS {section} - \d+", page)
+                    for page in standalone_prices
+                ))
             subprocess.run(
                 [str(uno_python), str(Path(__file__).with_name("_libreoffice_budget_master_check.py")),
                  str(master), *(str(root / path) for path in links)],
@@ -183,9 +213,23 @@ class DocumentStructureTests(unittest.TestCase):
                     )
                 prices = [page for page in pages if "PARTIDA4" in page]
                 self.assertGreaterEqual(len(prices), 4)
+                self.assertEqual(pages.index(prices[0]), pages.index(summary) + 1)
+                self.assertEqual(
+                    [pages.index(page) for page in prices],
+                    list(range(pages.index(prices[0]), pages.index(prices[0]) + len(prices))),
+                )
                 for page in prices:
-                    self.assertIn("CABECERA INFORME", page)
-                    self.assertRegex(page, r"CUADRO DE PRECIOS [12] - \d+")
+                    self.assertIn("CABECERA MAESTRA", page)
+                    self.assertNotIn("CABECERA INFORME", page)
+                    self.assertNotRegex(page, r"CUADRO DE PRECIOS [12] - \d+")
+                    self.assertIn("RESUMEN", page)
+                    self.assertIn("PRECIO", page)
+                    self.assertIn(
+                        f"DOCUMENTO Nº 4 - PRESUPUESTO - {reports[4].upper()} · {pages.index(page) + 1}",
+                        page,
+                    )
+                    before_footer = page.split("DOCUMENTO Nº 4 - PRESUPUESTO -")[0]
+                    self.assertNotRegex(before_footer, r"CUADRO DE PRECIOS [12]")
                 if ReportLayout().bold_font == "ReportNarrowBold":
                     for pdf_page, page in zip(pdf_pages, pages):
                         if "PARTIDA4" not in page and "PARTIDA2" not in page and page != summary:

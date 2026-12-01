@@ -165,7 +165,9 @@ En **Configuración → Plantillas** puedes elegir una plantilla ODT y un logo J
 Si no seleccionas una plantilla para el maestro, se genera sin carátula ni
 cabecera; el índice, la trazabilidad y los vínculos se crean igualmente. En el
 maestro, los pies de las páginas documentales identifican el documento, su
-apartado y el número de página.
+apartado y el número de página. Los dos cuadros de precios conservan la
+cabecera del maestro y comparten el pie «DOCUMENTO Nº 4 - PRESUPUESTO -
+CUADRO DE PRECIOS 1 Y 2 POR CAPÍTULOS», seguido del número de página.
 Si eliges una plantilla, se conserva su carátula con los datos del proyecto,
 presupuesto, plazo y fecha. El logo de la plantilla se conserva salvo que
 selecciones otro. La plantilla elegida
