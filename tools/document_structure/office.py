@@ -9,9 +9,12 @@ from urllib.parse import quote, unquote
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from odt_reports import _MASTER_INDEX_FIELD, _WRITER_NAMESPACE, _tag
+from odt_reports import _MASTER_INDEX_FIELD, _NAMESPACES, _WRITER_NAMESPACE, _tag
 from document_styles import style_odt_paragraphs, style_odt_tree, style_role
-from report_layout import replace_template_fields
+from report_layout import (
+    _fit_logo_size, _logo_marker_paragraphs, _read_default_report_logo, _template_length_to_points,
+    _template_logo_frame_size, _template_logo_placeholder_frame, replace_template_fields,
+)
 from project_standards import DOCUMENT_CONTROL_TEXT
 from tools._shared.document_layout import (
     add_odt_blue_table_cells, add_odt_blue_table_headers, add_odt_contents_styles,
@@ -687,8 +690,21 @@ def _new_logo_frame(resource: str, name: str):
     return frame
 
 
-def _insert_template_logos(root, resource: str) -> None:
+def _insert_template_logos(root, resource: str, logo_size: tuple[float, float]) -> None:
     """Inserta el logo seleccionado en los marcadores de las cabeceras."""
+    def fit_frame(frame, bounds: tuple[float, float] | None = None) -> None:
+        """Ajusta el marco a la imagen completa sin superar sus dimensiones originales."""
+        if bounds is None:
+            bounds = (
+                _template_length_to_points(frame.get(_tag("svg:width"), "")),
+                _template_length_to_points(frame.get(_tag("svg:height"), "")),
+            )
+        if min(bounds) <= 0:
+            raise ValueError("El marco del logo debe tener dimensiones positivas.")
+        width, height = _fit_logo_size(logo_size, bounds)
+        frame.set(_tag("svg:width"), f"{width:.3f}pt")
+        frame.set(_tag("svg:height"), f"{height:.3f}pt")
+
     masters = root.find(_tag("office:master-styles"))
     if masters is None:
         raise ValueError("La plantilla no contiene estilos de página maestros.")
@@ -703,6 +719,12 @@ def _insert_template_logos(root, resource: str) -> None:
         for frame in section.iter(_tag("draw:frame"))
         if frame.find(".//" + _tag("draw:image")) is not None
     ), None)
+    if template_frame is not None:
+        template_frame = deepcopy(template_frame)
+    style_definitions = {
+        style.get(_tag("style:name")): style for style in root.iter(_tag("style:style"))
+        if style.get(_tag("style:name"))
+    }
     placed = False
     frame_number = 0
     for section in header_sections:
@@ -710,13 +732,27 @@ def _insert_template_logos(root, resource: str) -> None:
             image = frame.find(".//" + _tag("draw:image"))
             if image is None:
                 continue
+            fit_frame(frame)
             image.set(_tag("xlink:href"), resource)
             image.set(_tag("draw:mime-type"), "image/jpeg")
             placed = True
-        for paragraph in section.iter(_tag("text:p")):
+        for paragraph in _logo_marker_paragraphs(section, _NAMESPACES):
             content = "".join(paragraph.itertext())
-            if "{{logo}}" not in content:
+            placeholder = _template_logo_placeholder_frame(section, _NAMESPACES, paragraph)
+            if placeholder is not None:
+                fit_frame(placeholder)
+                for child in list(placeholder):
+                    placeholder.remove(child)
+                ET.SubElement(placeholder, _tag("draw:image"), {
+                    _tag("xlink:href"): resource, _tag("xlink:type"): "simple",
+                    _tag("xlink:show"): "embed", _tag("xlink:actuate"): "onLoad",
+                    _tag("draw:mime-type"): "image/jpeg",
+                })
+                placed = True
                 continue
+            bounds = _template_logo_frame_size(
+                section, _NAMESPACES, paragraph, style_definitions=style_definitions,
+            )
             prefix, suffix = content.split("{{logo}}", 1)
             for child in list(paragraph):
                 paragraph.remove(child)
@@ -738,6 +774,7 @@ def _insert_template_logos(root, resource: str) -> None:
                 image.set(_tag("xlink:show"), "embed")
                 image.set(_tag("xlink:actuate"), "onLoad")
                 image.set(_tag("draw:mime-type"), "image/jpeg")
+            fit_frame(frame, bounds)
             paragraph.append(frame)
             frame.tail = suffix or None
             placed = True
@@ -1249,6 +1286,10 @@ def write_project_master(
         )
         _merge_index_source_styles(template_styles, links, folder)
         logo_resource = _logo_resource_name(original.namelist()) if logo is not None else None
+        logo_size = None
+        if logo is not None:
+            logo_data, _, width, height = _read_default_report_logo(str(logo))
+            logo_size = (width, height)
         result.writestr("mimetype", _MASTER_MIME, compress_type=ZIP_STORED)
         for name in names:
             if name == "mimetype" or name in macros:
@@ -1260,8 +1301,8 @@ def write_project_master(
                     index for index, paragraph in enumerate(root.iter(_tag("text:p")))
                     if "{{no_pagina}}" in "".join(paragraph.itertext())
                 }
-                if name == "styles.xml" and logo_resource is not None:
-                    _insert_template_logos(root, logo_resource)
+                if name == "styles.xml" and logo_resource is not None and logo_size is not None:
+                    _insert_template_logos(root, logo_resource, logo_size)
                 root = replace_template_fields(root, replacements)
                 if name == "content.xml":
                     _fill_traceability(root, traceability, introduction=document_control_text)
@@ -1348,8 +1389,8 @@ def write_project_master(
                     title.text = fields.get("{{título}}", "")
                 data = ET.tostring(metadata, encoding="utf-8", xml_declaration=True)
             result.writestr(name, data)
-        if logo_resource is not None and logo is not None:
-            result.writestr(logo_resource, logo.read_bytes())
+        if logo_resource is not None and logo_size is not None:
+            result.writestr(logo_resource, logo_data)
         if plan_preview is not None:
             from PIL import Image
 

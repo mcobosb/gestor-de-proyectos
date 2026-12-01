@@ -107,73 +107,10 @@ def _template_length_to_points(value: str) -> float:
     ]
 
 
-def _crop_logo_to_aspect(image_data: bytes, aspect_ratio: float) -> bytes:
-    """Recorta márgenes vacíos y centra el logo para llenar el marco sin deformarlo."""
-    from PIL import Image, ImageChops, ImageOps
-
-    with Image.open(BytesIO(image_data)) as source:
-        image_format = source.format or "PNG"
-        image = ImageOps.exif_transpose(source)
-        full_bounds = (0, 0, *image.size)
-        content_bounds = None
-        if "A" in image.getbands() or "transparency" in image.info:
-            alpha_bounds = image.convert("RGBA").getchannel("A").point(
-                lambda value: 255 if value > 16 else 0,
-            ).getbbox()
-            if alpha_bounds != full_bounds:
-                content_bounds = alpha_bounds
-        if content_bounds is None:
-            rgb_image = image.convert("RGB")
-            corners = (
-                rgb_image.getpixel((0, 0)),
-                rgb_image.getpixel((image.width - 1, 0)),
-                rgb_image.getpixel((0, image.height - 1)),
-                rgb_image.getpixel((image.width - 1, image.height - 1)),
-            )
-            background = tuple(
-                sum(pixel[channel] for pixel in corners) // len(corners)
-                for channel in range(3)
-            )
-            if all(
-                max(abs(pixel[channel] - background[channel]) for channel in range(3)) <= 32
-                for pixel in corners
-            ):
-                difference = ImageChops.difference(
-                    rgb_image, Image.new("RGB", rgb_image.size, background),
-                )
-                mask = ImageChops.lighter(
-                    difference.getchannel("R"),
-                    ImageChops.lighter(
-                        difference.getchannel("G"), difference.getchannel("B"),
-                    ),
-                ).point(lambda value: 255 if value > 32 else 0)
-                content_bounds = mask.getbbox()
-        if content_bounds and content_bounds != full_bounds:
-            image = image.crop(content_bounds)
-        pixel_width, pixel_height = image.size
-        image_ratio = pixel_width / pixel_height
-        if abs(image_ratio - aspect_ratio) < 1 / max(pixel_width, pixel_height):
-            if content_bounds is None or content_bounds == full_bounds:
-                return image_data
-            cropped = image
-        elif image_ratio > aspect_ratio:
-            crop_width = max(1, round(pixel_height * aspect_ratio))
-            left = (pixel_width - crop_width) // 2
-            bounds = (left, 0, left + crop_width, pixel_height)
-            cropped = image.crop(bounds)
-        else:
-            crop_height = max(1, round(pixel_width / aspect_ratio))
-            top = (pixel_height - crop_height) // 2
-            bounds = (0, top, pixel_width, top + crop_height)
-            cropped = image.crop(bounds)
-    if image_format.upper() in {"JPEG", "JPG"}:
-        if cropped.mode not in {"L", "RGB", "CMYK"}:
-            cropped = cropped.convert("RGB")
-        image_format = "JPEG"
-    output = BytesIO()
-    options = {"quality": 95} if image_format.upper() == "JPEG" else {}
-    cropped.save(output, format=image_format, **options)
-    return output.getvalue()
+def _fit_logo_size(size: tuple[float, float], bounds: tuple[float, float]) -> tuple[float, float]:
+    """Ajusta el logo completo al rectángulo disponible sin deformarlo."""
+    scale = min(bounds[0] / size[0], bounds[1] / size[1])
+    return size[0] * scale, size[1] * scale
 
 
 def _read_default_report_logo(
@@ -186,20 +123,25 @@ def _read_default_report_logo(
         path = Path(configured).expanduser()
         try:
             image_data = path.read_bytes()
-            from PIL import Image
+            from PIL import Image, ImageOps
 
             with Image.open(BytesIO(image_data)) as logo:
-                pixel_width, pixel_height = logo.size
+                if logo.getexif().get(274, 1) in range(2, 9):
+                    image_format = logo.format
+                    oriented = ImageOps.exif_transpose(logo)
+                    output = BytesIO()
+                    oriented.save(output, format=image_format)
+                    image_data = output.getvalue()
+                    pixel_width, pixel_height = oriented.size
+                else:
+                    pixel_width, pixel_height = logo.size
         except (OSError, ValueError) as exc:
             raise ValueError(f"No se pudo leer el logo configurado {path}: {exc}") from exc
         if pixel_width <= 0 or pixel_height <= 0:
             raise ValueError(f"El logo configurado no tiene dimensiones válidas: {path}.")
         if max_size is not None:
-            try:
-                image_data = _crop_logo_to_aspect(image_data, max_size[0] / max_size[1])
-            except (OSError, ValueError) as exc:
-                raise ValueError(f"No se pudo ajustar el logo configurado {path}: {exc}") from exc
-            return image_data, str(path), max_size[0], max_size[1]
+            image_width, image_height = _fit_logo_size((pixel_width, pixel_height), max_size)
+            return image_data, str(path), image_width, image_height
         image_width = _template_length_to_points("2.314cm")
         image_height = image_width * pixel_height / pixel_width
         return image_data, str(path), image_width, image_height
@@ -207,14 +149,25 @@ def _read_default_report_logo(
     return None
 
 
+def _logo_marker_paragraphs(section, namespaces):
+    """Localiza marcadores sin confundirlos con párrafos que contienen marcos."""
+    if section is None:
+        return []
+    paragraph_tag = f"{{{namespaces['text']}}}p"
+    return [
+        paragraph
+        for paragraph in section.findall(".//text:p", namespaces)
+        if "{{logo}}" in "".join(paragraph.itertext())
+        and not any(
+            "{{logo}}" in "".join(child.itertext())
+            for child in paragraph.iter(paragraph_tag) if child is not paragraph
+        )
+    ]
+
+
 def _has_template_logo_marker(section, namespaces) -> bool:
     """Indica si una cabecera contiene el marcador de inserción del logo."""
-    if section is None:
-        return False
-    return any(
-        "{{logo}}" in "".join(paragraph.itertext())
-        for paragraph in section.findall(".//text:p", namespaces)
-    )
+    return bool(_logo_marker_paragraphs(section, namespaces))
 
 
 def _template_logo_placeholder_frame(section, namespaces, paragraph=None):
@@ -227,7 +180,7 @@ def _template_logo_placeholder_frame(section, namespaces, paragraph=None):
     height_tag = f"{{{namespaces['svg']}}}height"
     paragraphs = (
         (paragraph,) if paragraph is not None
-        else section.findall(".//text:p", namespaces)
+        else _logo_marker_paragraphs(section, namespaces)
     )
     for paragraph in paragraphs:
         if "{{logo}}" not in "".join(paragraph.itertext()):
@@ -273,7 +226,7 @@ def _template_logo_frame_size(
     parents = {child: parent for parent in section.iter() for child in parent}
     paragraphs = (
         (paragraph,) if paragraph is not None
-        else section.findall(".//text:p", namespaces)
+        else _logo_marker_paragraphs(section, namespaces)
     )
     for candidate in paragraphs:
         if "{{logo}}" not in "".join(candidate.itertext()):
@@ -408,7 +361,7 @@ def _insert_template_logo(section, image_path: str, width: float, height: float,
     anchor_tag = f"{{{namespaces['text']}}}anchor-type"
     x_tag = f"{{{namespaces['svg']}}}x"
     y_tag = f"{{{namespaces['svg']}}}y"
-    for paragraph in section.findall(".//text:p", namespaces):
+    for paragraph in _logo_marker_paragraphs(section, namespaces):
         if "{{logo}}" not in "".join(paragraph.itertext()):
             continue
         if "".join(paragraph.itertext()).strip() != "{{logo}}":
@@ -422,6 +375,8 @@ def _insert_template_logo(section, image_path: str, width: float, height: float,
             ancestor = parents.get(ancestor)
         placeholder_frame = _template_logo_placeholder_frame(section, namespaces, paragraph)
         if placeholder_frame is not None:
+            placeholder_frame.set(f"{{{namespaces['svg']}}}width", f"{width:.3f}pt")
+            placeholder_frame.set(f"{{{namespaces['svg']}}}height", f"{height:.3f}pt")
             for child in list(placeholder_frame):
                 placeholder_frame.remove(child)
             if in_table_cell:
@@ -459,7 +414,7 @@ def _insert_template_logo(section, image_path: str, width: float, height: float,
 
 def _remove_template_logo_marker(section, namespaces) -> None:
     """Quita un marcador de logo que no tiene una imagen configurada."""
-    for paragraph in section.findall(".//text:p", namespaces):
+    for paragraph in _logo_marker_paragraphs(section, namespaces):
         if "{{logo}}" not in "".join(paragraph.itertext()):
             continue
         if "".join(paragraph.itertext()).strip() != "{{logo}}":

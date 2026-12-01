@@ -43,6 +43,89 @@ from project_standards import document_control_text
 class DocumentStructureTests(unittest.TestCase):
     """Comprueba la generación de documentos técnicos y del maestro ODM."""
 
+    def test_master_logo_fits_existing_and_marker_frames_without_cropping(self) -> None:
+        """Conserva el logo completo en los marcos de imagen y de marcador del maestro."""
+        from PIL import Image
+        from report_layout import _template_length_to_points
+        from tools.document_structure.office import write_project_master
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "base.odt"
+            template = root / "plantilla.odt"
+            logo = root / "logo.jpg"
+            Image.new("RGB", (600, 300), "red").save(logo)
+            _new_report("Plantilla", "Proyecto", ReportSettings()).write(source)
+            with ZipFile(source) as original, ZipFile(template, "w") as target:
+                for entry in original.infolist():
+                    data = original.read(entry.filename)
+                    if entry.filename == "styles.xml":
+                        styles = ET.fromstring(data)
+                        automatic = styles.find(_tag("office:automatic-styles"))
+                        for name, family, properties, values in (
+                            ("LogoColumn", "table-column", "table-column-properties",
+                             {_tag("style:column-width"): "6cm"}),
+                            ("LogoRow", "table-row", "table-row-properties",
+                             {_tag("style:row-height"): "2cm"}),
+                            ("LogoCell", "table-cell", "table-cell-properties",
+                             {_tag("fo:padding"): "0.1cm", _tag("fo:border"): "0.05cm solid #000000"}),
+                        ):
+                            style = ET.SubElement(automatic, _tag("style:style"), {
+                                _tag("style:name"): name, _tag("style:family"): family,
+                            })
+                            ET.SubElement(style, _tag(f"style:{properties}"), values)
+                        header = styles.find(f".//{_tag('style:header')}")
+                        for child in list(header):
+                            header.remove(child)
+                        paragraph = ET.SubElement(header, _tag("text:p"))
+                        frame = ET.SubElement(paragraph, _tag("draw:frame"), {
+                            _tag("svg:width"): "6cm", _tag("svg:height"): "2cm",
+                        })
+                        ET.SubElement(frame, _tag("draw:image"), {_tag("xlink:href"): "old.jpg"})
+                        paragraph = ET.SubElement(header, _tag("text:p"))
+                        frame = ET.SubElement(paragraph, _tag("draw:frame"), {
+                            _tag("svg:width"): "6cm", _tag("svg:height"): "2cm",
+                        })
+                        box = ET.SubElement(frame, _tag("draw:text-box"))
+                        ET.SubElement(box, _tag("text:p")).text = "{{logo}}"
+                        table = ET.SubElement(header, _tag("table:table"))
+                        ET.SubElement(table, _tag("table:table-column"), {
+                            _tag("table:style-name"): "LogoColumn",
+                        })
+                        row = ET.SubElement(table, _tag("table:table-row"), {
+                            _tag("table:style-name"): "LogoRow",
+                        })
+                        cell = ET.SubElement(row, _tag("table:table-cell"), {
+                            _tag("table:style-name"): "LogoCell",
+                        })
+                        ET.SubElement(cell, _tag("text:p")).text = "{{logo}}"
+                        data = ET.tostring(styles, encoding="utf-8")
+                    target.writestr(entry, data)
+            output = root / "maestro.odm"
+            write_project_master(
+                template, output, fields={}, index_entries=[], traceability=[],
+                links=[], folder=root, logo=logo,
+            )
+            with ZipFile(output) as archive:
+                styles = ET.fromstring(archive.read("styles.xml"))
+                header = styles.find(f".//{_tag('style:header')}")
+                frames = list(header.iter(_tag("draw:frame")))
+                self.assertEqual(len(frames), 3)
+                for frame, expected_width, expected_height in zip(
+                    frames, ("4cm", "4cm", "3.4cm"), ("2cm", "2cm", "1.7cm"),
+                ):
+                    image = frame.find(_tag("draw:image"))
+                    self.assertIsNotNone(image)
+                    self.assertEqual(archive.read(image.get(_tag("xlink:href"))), logo.read_bytes())
+                    self.assertAlmostEqual(
+                        _template_length_to_points(frame.get(_tag("svg:width"))),
+                        _template_length_to_points(expected_width), places=2,
+                    )
+                    self.assertAlmostEqual(
+                        _template_length_to_points(frame.get(_tag("svg:height"))),
+                        _template_length_to_points(expected_height), places=2,
+                    )
+
     def test_catalog_documents_reuse_heading_styles_from_template(self) -> None:
         """Los títulos de memoria y anejos conservan estilos semánticos de plantilla."""
         with TemporaryDirectory() as directory:

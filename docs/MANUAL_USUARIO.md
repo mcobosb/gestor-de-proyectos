@@ -541,7 +541,7 @@ de capítulo y cuadro de precios. La paginación puede variar al editar texto,
 cambiar estilos o abrir el documento con otras fuentes o procesadores.
 
 El logo se repite en la cabecera de todas las páginas, incluidas las páginas
-de continuación, con el ancho y alto definidos en la plantilla. La altura de
+de continuación, ajustado al espacio de la plantilla sin recortes ni deformación. La altura de
 la cabecera se adapta al logo. Junto al nombre del proyecto se muestra
 `· dd/mm/aaaa` con la fecha de generación del informe.
 

@@ -387,8 +387,8 @@ class SettingsDialog(QDialog):
             "expediente. En los pies se pueden usar {{capitulo}} / {{capítulo}} y "
             "{no_pagina} / {{no_pagina}} para el capítulo y la página cuando el informe "
             "corresponda. Si {{logo}} está dentro de un marco con ancho y alto definidos, "
-            "el logo llena el marco, manteniendo su proporción y recortando desde el centro "
-            "el sobrante. "
+            "el logo se ajusta al marco lo máximo posible, sin recortes y manteniendo "
+            "su proporción. "
             "Sin marco, se mantiene el ancho predeterminado de 2,314 cm.\n\n"
             "Si se deja vacía la ruta, no se añade una cabecera ni un pie de plantilla."
         )

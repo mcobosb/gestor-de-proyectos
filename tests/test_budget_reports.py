@@ -325,10 +325,13 @@ class ReportCalculationsTests(unittest.TestCase):
                         parents[marker].remove(marker)
                         frame = ElementTree.Element(_tag("draw:frame"), {
                             _tag("svg:width"): "6cm", _tag("svg:height"): "2cm",
+                            _tag("svg:x"): "1cm", _tag("text:anchor-type"): "paragraph",
                         })
                         text_box = ElementTree.SubElement(frame, _tag("draw:text-box"))
                         ElementTree.SubElement(text_box, _tag("text:p")).text = "{{logo}}"
-                        header.insert(0, frame)
+                        wrapper = ElementTree.Element(_tag("text:p"))
+                        wrapper.append(frame)
+                        header.insert(0, wrapper)
                         data = ElementTree.tostring(styles, encoding="utf-8")
                     target.writestr(entry, data)
 
@@ -340,14 +343,14 @@ class ReportCalculationsTests(unittest.TestCase):
             _, _, width, height, _ = _read_report_template(
                 str(framed_template), str(logo_path),
             )
-            self.assertAlmostEqual(width, _template_length_to_points("6cm"), places=2)
+            self.assertAlmostEqual(width, _template_length_to_points("4cm"), places=2)
             self.assertAlmostEqual(height, _template_length_to_points("2cm"), places=2)
             framed_layout = ReportLayout(
                 template_path=str(framed_template), logo_path=str(logo_path),
             )
             self.assertAlmostEqual(
                 framed_layout.template_graphics[0]["width"],
-                _template_length_to_points("6cm"),
+                _template_length_to_points("4cm"),
                 places=2,
             )
             self.assertAlmostEqual(
@@ -355,6 +358,28 @@ class ReportCalculationsTests(unittest.TestCase):
                 _template_length_to_points("2cm"),
                 places=2,
             )
+            from pypdf import PdfReader
+            from reportlab.pdfgen.canvas import Canvas
+
+            pdf_output = root / "framed-logo-output.pdf"
+            canvas = Canvas(str(pdf_output))
+            framed_layout.header(canvas, SimpleNamespace(page=1), "Documento", "Proyecto")
+            canvas.showPage()
+            canvas.save()
+            page = PdfReader(pdf_output).pages[0]
+            self.assertEqual(len(page.images), 1)
+            self.assertEqual(page.images[0].image.size, (600, 300))
+            image_sizes = []
+
+            def record_image(operator, operands, matrix, text_matrix):
+                """Recoge las dimensiones físicas de la imagen dibujada en el PDF."""
+                if operator == b"Do":
+                    image_sizes.append((matrix[0], matrix[3]))
+
+            page.extract_text(visitor_operand_before=record_image)
+            self.assertEqual(len(image_sizes), 1)
+            self.assertAlmostEqual(image_sizes[0][0], _template_length_to_points("4cm"), places=2)
+            self.assertAlmostEqual(image_sizes[0][1], _template_length_to_points("2cm"), places=2)
             with ZipFile(framed_output) as archive:
                 styles = ElementTree.fromstring(archive.read("styles.xml"))
                 header = styles.find(f".//{_tag('style:header')}")
@@ -363,7 +388,7 @@ class ReportCalculationsTests(unittest.TestCase):
                 image_frame = parents[image]
                 self.assertAlmostEqual(
                     _template_length_to_points(image_frame.get(_tag("svg:width"))),
-                    _template_length_to_points("6cm"),
+                    _template_length_to_points("4cm"),
                     places=2,
                 )
                 self.assertAlmostEqual(
@@ -372,17 +397,15 @@ class ReportCalculationsTests(unittest.TestCase):
                     places=2,
                 )
                 self.assertAlmostEqual(
-                    _template_length_to_points(image_frame.get(_tag("svg:x"), "0pt")), 0,
+                    _template_length_to_points(image_frame.get(_tag("svg:x"), "0pt")),
+                    _template_length_to_points("1cm"),
                     places=2,
                 )
                 self.assertAlmostEqual(
                     _template_length_to_points(image_frame.get(_tag("svg:y"), "0pt")), 0,
                     places=2,
                 )
-                cropped_logo = archive.read(image.get(_tag("xlink:href")))
-                self.assertNotEqual(cropped_logo, configured_logo)
-                with Image.open(BytesIO(cropped_logo)) as cropped:
-                    self.assertAlmostEqual(cropped.width / cropped.height, 3, places=2)
+                self.assertEqual(archive.read(image.get(_tag("xlink:href"))), configured_logo)
 
             no_logo_target = root / "no-dynamic-logo-output.odt"
             no_logo_settings = ReportSettings(template_path=str(template))
@@ -396,8 +419,8 @@ class ReportCalculationsTests(unittest.TestCase):
                 self.assertNotIn("{{logo}}", " ".join(header.itertext()))
                 self.assertIsNone(header.find(f".//{_tag('draw:image')}"))
 
-    def test_logo_with_blank_margins_fills_template_frame(self):
-        """Trim a blank canvas before cropping the logo to the frame's aspect ratio."""
+    def test_logo_fits_frame_without_cropping(self):
+        """Fit both wide and tall logos without discarding any image pixels."""
         from io import BytesIO
         from PIL import Image, ImageDraw
         from report_layout import _read_default_report_logo
@@ -408,14 +431,38 @@ class ReportCalculationsTests(unittest.TestCase):
             ImageDraw.Draw(image).rectangle((200, 100, 399, 199), fill="red")
             image.save(logo_path)
 
-            logo_data, _, width, height = _read_default_report_logo(
-                str(logo_path), (3, 1),
-            )
+            original = logo_path.read_bytes()
+            for bounds, expected in (((3, 1), (2, 1)), ((1, 3), (1, 0.5))):
+                with self.subTest(bounds=bounds):
+                    logo_data, _, width, height = _read_default_report_logo(
+                        str(logo_path), bounds,
+                    )
+                    self.assertEqual((width, height), expected)
+                    self.assertEqual(logo_data, original)
+                    with Image.open(BytesIO(logo_data)) as fitted_logo:
+                        self.assertEqual(fitted_logo.size, (600, 300))
+                        self.assertEqual(fitted_logo.getpixel((0, 0)), (255, 255, 255))
+            Image.new("RGB", (200, 400), "blue").save(logo_path)
+            _, _, width, height = _read_default_report_logo(str(logo_path), (3, 1))
+            self.assertEqual((width, height), (0.5, 1))
 
-        self.assertEqual((width, height), (3, 1))
-        with Image.open(BytesIO(logo_data)) as fitted_logo:
-            self.assertAlmostEqual(fitted_logo.width / fitted_logo.height, 3, delta=0.02)
-            self.assertEqual(fitted_logo.getpixel((0, 0)), (255, 0, 0))
+    def test_logo_uses_exif_orientation_when_fitting(self):
+        """Las dimensiones y los píxeles respetan la orientación EXIF."""
+        from io import BytesIO
+        from PIL import Image
+        from report_layout import _read_default_report_logo
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "rotated.jpg"
+            image = Image.new("RGB", (400, 200), "blue")
+            exif = image.getexif()
+            exif[274] = 6
+            image.save(path, exif=exif)
+            data, _, width, height = _read_default_report_logo(str(path), (3, 1))
+            self.assertEqual((width, height), (0.5, 1))
+            with Image.open(BytesIO(data)) as fitted:
+                self.assertEqual(fitted.size, (200, 400))
+                self.assertNotIn(fitted.getexif().get(274), (6, 8))
 
     def test_logo_uses_bordered_table_cell_dimensions(self):
         """Use a bordered header cell's actual width and height for {{logo}}."""
@@ -501,7 +548,7 @@ class ReportCalculationsTests(unittest.TestCase):
                 str(template), str(logo_path),
             )
             self.assertAlmostEqual(
-                width, _template_length_to_points("5.7cm"), places=2,
+                width, _template_length_to_points("3.4cm"), places=2,
             )
             self.assertAlmostEqual(
                 height, _template_length_to_points("1.7cm"), places=2,
@@ -513,7 +560,7 @@ class ReportCalculationsTests(unittest.TestCase):
                 frame = styles.find(f".//{_tag('style:header')}//{_tag('draw:frame')}")
                 self.assertAlmostEqual(
                     _template_length_to_points(frame.get(_tag("svg:width"))),
-                    _template_length_to_points("5.7cm"),
+                    _template_length_to_points("3.4cm"),
                     places=2,
                 )
                 self.assertAlmostEqual(
