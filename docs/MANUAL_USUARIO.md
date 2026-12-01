@@ -129,10 +129,11 @@ Los demás ODT se crean como archivos base vacíos, con sus nombres, cabeceras, 
 y estilos configurados para el proyecto, pero sin importar datos de las
 herramientas. La memoria reúne sus secciones seleccionadas en un único documento;
 cada anejo se genera por separado. Después, completa los campos necesarios desde
-la herramienta correspondiente. Para cada plano se crea un PDF
-vacío de una página, llamado **PLANO NN - NOMBRE DEL PLANO.pdf** y enlazado desde
-el índice del maestro. Si asocias un archivo gráfico, se conserva como adjunto
-en la carpeta común **PLANOS**. Las antiguas
+la herramienta correspondiente. Para cada plano se crea en **DOC02 - PLANOS** un
+PDF llamado **PLANO NN - NOMBRE DEL PLANO.pdf**, enlazado desde el maestro. Si
+asocias un PDF, se utiliza una copia de ese archivo; en otro caso se crea una
+página de referencia con el nombre del plano. El archivo original asociado se
+conserva también como adjunto en la carpeta común **PLANOS**. Las antiguas
 plantillas ODT no se restauran.
 
 El nombre inicial del maestro sigue el formato
@@ -144,8 +145,9 @@ con las carpetas **DOC01 - MEMORIA Y ANEJOS**, **DOC02 - PLANOS**,
 **DOC03 - PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES** y
 **DOC04 - PRESUPUESTO**. Crea los archivos base seleccionados en ODT; también
 crea la carpeta **PLANOS** para los archivos asociados y la carpeta **PRESUPUESTO**
-para archivos adicionales. Cada plano tiene su PDF vacío de una página en
-**DOC02 - PLANOS**; los informes ODT permanecen en **DOC04 - PRESUPUESTO**.
+para archivos adicionales. El maestro muestra la primera página de cada PDF
+enlazado; al modificar el PDF de **DOC02 - PLANOS**, actualiza los vínculos en
+LibreOffice para reflejar los cambios. Los informes ODT permanecen en **DOC04 - PRESUPUESTO**.
 El check de **DOCUMENTO N.º 3** crea el ODT base del pliego sin capítulos en el
 árbol; la herramienta de PPTP puede completarlo y sobrescribirlo después. El
 check de **DOCUMENTO N.º 4** marca todos sus informes, cuyos checks también
@@ -159,8 +161,10 @@ La selección realizada y el nombre del maestro se guardan en el registro del
 proyecto y se restauran al volver a abrir la estructura documental.
 
 En **Configuración → Plantillas** puedes elegir una plantilla ODT y un logo JPEG.
-Si no seleccionas una plantilla para el maestro, se genera sin carátula,
-cabecera ni pie; el índice, la trazabilidad y los vínculos se crean igualmente.
+Si no seleccionas una plantilla para el maestro, se genera sin carátula ni
+cabecera; el índice, la trazabilidad y los vínculos se crean igualmente. En el
+maestro, los pies de las páginas documentales identifican el documento, su
+apartado y el número de página.
 Si eliges una plantilla, se conserva su carátula con los datos del proyecto,
 presupuesto, plazo y fecha. El logo de la plantilla se conserva salvo que
 selecciones otro. La plantilla elegida
@@ -168,10 +172,13 @@ debe aportar la carátula, sus marcadores, cabeceras, pies, estilos y formato.
 Los documentos individuales utilizan la misma plantilla de cabecera para que
 esta coincida con la del maestro.
 No necesita contener una tabla de trazabilidad, filas de ejemplo ni un índice:
-la aplicación genera ambos con los documentos incluidos, en páginas propias que
-conservan el diseño de la plantilla sin alterar la carátula. La hoja de
+la aplicación sustituye su contenido anterior por la trazabilidad y el índice
+generados con los documentos incluidos, en páginas propias que conservan el
+diseño de la plantilla sin alterar la carátula. La hoja de
 trazabilidad se presenta en A4 apaisado con Arial Narrow de 10 pt; los nombres
 de documento aparecen en mayúsculas y enlazan con su archivo, excepto el maestro.
+Tras la carátula se inserta una página completamente en blanco antes de la
+trazabilidad.
 Los anejos y planos incluyen su número y título completos en la tabla.
 Los índices auxiliares de los documentos 1 y 4 no figuran en la trazabilidad.
 Las columnas de fecha son más estrechas. Se evita un salto de página duplicado

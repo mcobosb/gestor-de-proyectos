@@ -40,8 +40,193 @@ from qt_localization import get_document_save_path
 from project_standards import document_control_text
 
 
+def _write_test_pdf(path: Path) -> None:
+    """Escribe un plano PDF válido para las pruebas de asociación."""
+    from reportlab.pdfgen.canvas import Canvas
+
+    canvas = Canvas(str(path))
+    canvas.drawString(40, 700, "Plano de prueba")
+    canvas.showPage()
+    canvas.save()
+
+
 class DocumentStructureTests(unittest.TestCase):
     """Comprueba la generación de documentos técnicos y del maestro ODM."""
+
+    def test_associated_pdf_and_initial_preview_are_linked_in_master(self) -> None:
+        """El maestro muestra y enlaza el PDF asociado desde la primera apertura."""
+        from PIL import Image
+        from io import BytesIO
+        from reportlab.pdfgen.canvas import Canvas
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "proyecto.json"
+            project.touch()
+            source = root / "plano original.pdf"
+            canvas = Canvas(str(source), pagesize=(800, 400))
+            canvas.setFillColorRGB(1, 0, 0)
+            canvas.rect(0, 0, 800, 400, fill=1)
+            canvas.showPage()
+            canvas.save()
+            app = SimpleNamespace(
+                report_settings=ReportSettings(), budget_items=[], planning_state={},
+                pptp_state={}, _project_title=lambda: "Proyecto",
+            )
+            master, _ = generate_project_package(
+                project, app, "Maestro.odm", [],
+                [{"title": "Situación", "file": str(source)}],
+            )
+            plan = master.parent / DOCUMENT_FOLDERS[1] / "PLANO 01 - SITUACIÓN.pdf"
+            self.assertEqual(plan.read_bytes(), source.read_bytes())
+            with ZipFile(master) as archive:
+                content = ET.fromstring(archive.read("content.xml"))
+                frame = next(
+                    node for node in content.iter(_tag("draw:frame"))
+                    if node.get(_tag("draw:name")) == "ProjectPlan1"
+                )
+                self.assertEqual(frame.get(_tag("svg:width")), "15.0000cm")
+                self.assertEqual(frame.get(_tag("svg:height")), "7.5000cm")
+                images = frame.findall(_tag("draw:image"))
+                self.assertEqual(
+                    unquote(urljoin(master.as_uri() + "/", images[0].get(_tag("xlink:href")))),
+                    unquote(plan.as_uri()),
+                )
+                preview = Image.open(BytesIO(archive.read(images[1].get(_tag("xlink:href")))))
+                self.assertEqual(preview.convert("RGB").getpixel((100, 100)), (255, 0, 0))
+
+    def test_invalid_associated_plan_pdf_is_rejected(self) -> None:
+        """Un PDF ilegible no se publica como plano enlazado."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "proyecto.json"
+            project.touch()
+            source = root / "dañado.pdf"
+            source.write_bytes(b"no es un PDF")
+            app = SimpleNamespace(
+                report_settings=ReportSettings(), budget_items=[], planning_state={},
+                pptp_state={}, _project_title=lambda: "Proyecto",
+            )
+            master, _ = generate_project_package(
+                project, app, "Maestro.odm", [], [{"title": "Situación"}],
+            )
+            previous_master = master.read_bytes()
+            plan = master.parent / DOCUMENT_FOLDERS[1] / "PLANO 01 - SITUACIÓN.pdf"
+            previous_plan = plan.read_bytes()
+            with self.assertRaisesRegex(ValueError, "No se pudo leer el PDF del plano"):
+                generate_project_package(
+                    project, app, "Maestro.odm", [],
+                    [{"title": "Situación", "file": str(source)}],
+                )
+            self.assertEqual(master.read_bytes(), previous_master)
+            self.assertEqual(plan.read_bytes(), previous_plan)
+
+    def test_master_footers_identify_document_and_section(self) -> None:
+        """Los pies identifican memoria, anejos, planos, pliego y presupuestos."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "proyecto.json"
+            project.touch()
+            app = SimpleNamespace(
+                report_settings=ReportSettings(), budget_items=[], planning_state={},
+                pptp_state={}, _project_title=lambda: "Proyecto",
+            )
+            long_title = "Trazado y reposición de todas las instalaciones de servicios afectados"
+            master, _ = generate_project_package(
+                project, app, "Maestro.odm",
+                [{"kind": "template", "number": "1", "title": "Cálculos", "outline": ["Datos"]}],
+                [{"title": "Situación"}, {"title": long_title}],
+                memory_documents=[{"title": "Objeto", "outline": ["Alcance"]}],
+                include_pptp=True, budget_reports=["Mediciones"],
+            )
+            with ZipFile(master) as archive:
+                styles = ET.fromstring(archive.read("styles.xml"))
+                content = ET.fromstring(archive.read("content.xml"))
+            pages = {
+                page.get(_tag("style:name")): page
+                for page in styles.iter(_tag("style:master-page"))
+            }
+            labels = {
+                "ProjectDocumentPage1": "DOCUMENTO Nº 1 - MEMORIA - MEMORIA",
+                "ProjectDocumentPage2": "DOCUMENTO Nº 1 - ANEJO Nº 1 - CÁLCULOS",
+                "ProjectPlanPage1": "DOCUMENTO Nº 2 - PLANO Nº 01 - SITUACIÓN",
+                "ProjectPlanPage2": f"DOCUMENTO Nº 2 - PLANO Nº 02 - {long_title.upper()}",
+                "ProjectDocumentPage3": (
+                    "DOCUMENTO Nº 3 - PPTP - PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES"
+                ),
+                "ProjectDocumentPage4": "DOCUMENTO Nº 4 - PRESUPUESTO - MEDICIONES",
+                "ProjectMajorCoverPage1": "DOCUMENTO Nº 1 - MEMORIA",
+                "ProjectMajorCoverPage2": "DOCUMENTO Nº 2 - PLANOS",
+                "ProjectMajorCoverPage3": "DOCUMENTO Nº 3 - PPTP",
+                "ProjectMajorCoverPage4": "DOCUMENTO Nº 4 - PRESUPUESTO",
+            }
+            for name, label in labels.items():
+                with self.subTest(page=name):
+                    footer = pages[name].find(_tag("style:footer"))
+                    self.assertIsNotNone(footer)
+                    self.assertEqual("".join(footer.itertext()), f"{label} · 1")
+                    page_number = footer.find(".//" + _tag("text:page-number"))
+                    self.assertIsNotNone(page_number)
+                    parents = {child: parent for parent in footer.iter() for child in parent}
+                    number_span = parents[page_number]
+                    self.assertEqual(number_span.tag, _tag("text:span"))
+                    number_style = next(
+                        node for node in styles.iter(_tag("style:style"))
+                        if node.get(_tag("style:name")) == number_span.get(_tag("text:style-name"))
+                    )
+                    self.assertEqual(
+                        number_style.find(_tag("style:text-properties")).get(_tag("fo:font-weight")),
+                        "bold",
+                    )
+            long_footer = pages["ProjectPlanPage2"].find(_tag("style:footer"))
+            span = long_footer.find(".//" + _tag("text:span"))
+            text_style = next(
+                node for node in styles.iter(_tag("style:style"))
+                if node.get(_tag("style:name")) == span.get(_tag("text:style-name"))
+            )
+            size = text_style.find(_tag("style:text-properties")).get(_tag("fo:font-size"))
+            self.assertLess(float(size.removesuffix("pt")), 8)
+            plan_style = next(
+                node for node in content.iter(_tag("style:style"))
+                if node.get(_tag("style:name")) == "ProjectPlanParagraph1"
+            )
+            self.assertEqual(plan_style.get(_tag("style:master-page-name")), "ProjectPlanPage1")
+            soffice = shutil.which("soffice") or str(
+                Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+                / "LibreOffice" / "program" / "soffice.exe"
+            )
+            if Path(soffice).is_file():
+                from pypdf import PdfReader
+
+                subprocess.run(
+                    [soffice, f"-env:UserInstallation={(root / 'footer-profile').as_uri()}",
+                     "--headless", "--convert-to", "pdf", "--outdir", str(root), str(master)],
+                    check=True, capture_output=True, timeout=90,
+                )
+                pdf_pages = PdfReader(root / "Maestro.pdf").pages
+                rendered_pages = [page.extract_text() for page in pdf_pages]
+                text = " ".join(rendered_pages)
+                text = " ".join(text.split())
+                for label in labels.values():
+                    self.assertRegex(text, re.escape(label) + r" · \d+")
+                plan_page = next(
+                    page for page in rendered_pages if "PLANO Nº 01. SITUACIÓN" in page.splitlines()
+                )
+                self.assertIn(labels["ProjectPlanPage1"], " ".join(plan_page.split()))
+                page_index = rendered_pages.index(plan_page)
+                runs = []
+                pdf_pages[page_index].extract_text(
+                    visitor_text=lambda text, cm, tm, font, size: runs.append((text, font)),
+                )
+                self.assertTrue(any(
+                    text.strip().isdecimal() and font and "Bold" in str(font.get("/BaseFont", ""))
+                    for text, font in runs
+                ), runs)
+                self.assertTrue(any(
+                    labels["ProjectPlanPage1"] in text
+                    and font and "Bold" not in str(font.get("/BaseFont", ""))
+                    for text, font in runs
+                ), runs)
 
     def test_master_logo_fits_existing_and_marker_frames_without_cropping(self) -> None:
         """Conserva el logo completo en los marcos de imagen y de marcador del maestro."""
@@ -233,10 +418,12 @@ class DocumentStructureTests(unittest.TestCase):
             cover_text = "Referencia de portada: ÍNDICE GENERAL DEL PROYECTO."
             template.paragraph(cover_text)
             template.paragraph("TABLA DE TRAZABILIDAD")
+            template.paragraph("INTRODUCCIÓN ANTIGUA")
             template.table(
                 ["CÓDIGO DOCUMENTO", "FECHA EDICIÓN", "EDITADO", "FECHA COMPROBACIÓN", "VALIDADO"],
                 [("DATO_ANTIGUO",) * 5],
             )
+            template.paragraph("OBSERVACIONES ANTIGUAS")
             template.paragraph("ÍNDICE GENERAL DEL PROYECTO.")
             template.paragraph("ÍNDICE_ANTIGUO")
             template.write(source)
@@ -254,6 +441,8 @@ class DocumentStructureTests(unittest.TestCase):
             self.assertEqual(tables[0].get(_tag("table:name")), "ProjectTraceabilityTable")
             self.assertEqual(len(tables[0].findall(_tag("table:table-column"))), 6)
             self.assertNotIn("DATO_ANTIGUO", "".join(body.itertext()))
+            self.assertNotIn("INTRODUCCIÓN ANTIGUA", "".join(body.itertext()))
+            self.assertNotIn("OBSERVACIONES ANTIGUAS", "".join(body.itertext()))
             self.assertNotIn("ÍNDICE_ANTIGUO", "".join(body.itertext()))
             self.assertNotIn("Revisar pendientes del proyecto", "".join(body.itertext()))
 
@@ -334,6 +523,7 @@ class DocumentStructureTests(unittest.TestCase):
             root = Path(directory)
             source = root / "caratula.odt"
             template = _new_report("Carátula personalizada", "Proyecto de prueba", ReportSettings())
+            template.footer = "PIE DE PLANTILLA"
             template.paragraph("Contenido propio de la carátula")
             template.write(source)
             with ZipFile(source) as archive:
@@ -358,6 +548,22 @@ class DocumentStructureTests(unittest.TestCase):
             visible_children = [node for node in body if node.tag != _tag("text:user-field-decls")]
             self.assertEqual([ET.tostring(node) for node in visible_children[:len(cover)]],
                              [ET.tostring(node) for node in cover])
+            trace_heading = next(
+                node for node in body
+                if node.get(_tag("text:style-name")) == "ProjectTraceabilityHeading"
+            )
+            preceding = list(body)[list(body).index(trace_heading) - 1]
+            self.assertEqual(preceding.get(_tag("text:style-name")), "ProjectBlankAfterCover")
+            self.assertFalse("".join(preceding.itertext()).strip())
+            master_pages = {
+                page.get(_tag("style:name")): page
+                for page in styles.iter(_tag("style:master-page"))
+            }
+            self.assertFalse(any(
+                node.tag.rsplit("}", 1)[-1].startswith(("header", "footer"))
+                for node in master_pages["ProjectBlankAfterCoverPage"]
+            ))
+            self.assertNotIn("ProjectBlankWithHeaderPage", master_pages)
             table = body.find(_tag("table:table"))
             table_position = list(body).index(table)
             self.assertEqual(body[table_position - 3].text, introduction)
@@ -410,18 +616,24 @@ class DocumentStructureTests(unittest.TestCase):
                      "--headless", "--convert-to", "pdf", "--outdir", str(root), str(output)],
                     check=True, capture_output=True, timeout=90,
                 )
-                pages = [" ".join(page.extract_text().split()) for page in PdfReader(root / "Maestro.pdf").pages]
+                pdf_pages = PdfReader(root / "Maestro.pdf").pages
+                pages = [" ".join(page.extract_text().split()) for page in pdf_pages]
                 cover_page = next(index for index, text in enumerate(pages) if "Contenido propio de la carátula" in text)
                 trace_page = next(index for index, text in enumerate(pages) if "CÓDIGO" in text and "MAESTRO" in text)
                 index_page = next(index for index, text in enumerate(pages) if "DOCUMENTO Nº 1. MEMORIA Y ANEJOS." in text)
-                self.assertLess(cover_page, trace_page)
-                self.assertLess(trace_page, index_page)
+                self.assertEqual(cover_page, 0)
+                self.assertEqual(trace_page, cover_page + 2)
+                self.assertEqual(pages[cover_page + 1], "")
+                self.assertGreater(float(pdf_pages[trace_page].mediabox.width),
+                                   float(pdf_pages[trace_page].mediabox.height))
+                self.assertEqual(index_page, trace_page + 1)
 
-    def test_master_removes_one_redundant_blank_page_before_traceability(self) -> None:
-        """Conserva un salto de plantilla y evita duplicarlo con el título de trazabilidad."""
+    def test_master_normalizes_blank_pages_before_traceability(self) -> None:
+        """Sustituye saltos redundantes de la plantilla por una página intermedia."""
         with TemporaryDirectory() as directory:
             root = Path(directory)
             template = _new_report("Carátula", "Proyecto", ReportSettings())
+            template.page_titles["TraceabilityFixture"] = "Cabecera de trazabilidad"
             cover_break = ET.SubElement(template.automatic_styles, _tag("style:style"), {
                 _tag("style:name"): "CoverPageBreak",
                 _tag("style:family"): "paragraph",
@@ -430,6 +642,8 @@ class DocumentStructureTests(unittest.TestCase):
                 _tag("fo:break-after"): "page",
             })
             template.paragraph("Contenido de carátula", "CoverPageBreak")
+            for _ in range(15):
+                template.paragraph("")
             for name in ("TraceabilityPageBreak1", "TraceabilityPageBreak2"):
                 style = ET.SubElement(template.automatic_styles, _tag("style:style"), {
                     _tag("style:name"): name,
@@ -439,11 +653,21 @@ class DocumentStructureTests(unittest.TestCase):
                     _tag("fo:break-before"): "page",
                 })
                 template.paragraph("", name)
+            ET.SubElement(template.automatic_styles, _tag("style:style"), {
+                _tag("style:name"): "TraceabilityImplicitPageBreak",
+                _tag("style:family"): "paragraph",
+                _tag("style:master-page-name"): "TraceabilityFixture",
+            })
+            template.paragraph("", "TraceabilityImplicitPageBreak")
+            template.paragraph("")
             template.paragraph("HOJA DE TRAZABILIDAD")
             template.table(
                 ["CÓDIGO", "DOCUMENTO", "FECHA EDICIÓN", "EDITADO", "FECHA COMPROBACIÓN", "VALIDADO"],
                 [],
             )
+            for _ in range(30):
+                template.paragraph("")
+            template.paragraph("ÍNDICE GENERAL DEL PROYECTO")
             source = root / "plantilla.odt"
             target = root / "Maestro.odm"
             template.write(source)
@@ -460,7 +684,7 @@ class DocumentStructureTests(unittest.TestCase):
                 paragraph for paragraph in body.findall(_tag("text:p"))
                 if paragraph.get(_tag("text:style-name"), "").startswith("TraceabilityPageBreak")
             ]
-            self.assertEqual(len(remaining_breaks), 1)
+            self.assertEqual(len(remaining_breaks), 0)
             soffice = shutil.which("soffice") or str(
                 Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
                 / "LibreOffice" / "program" / "soffice.exe"
@@ -477,11 +701,18 @@ class DocumentStructureTests(unittest.TestCase):
                     " ".join((page.extract_text() or "").split())
                     for page in PdfReader(root / "Maestro.pdf").pages
                 ]
-                cover_page = next(index for index, text in enumerate(pages) if "Carátula" in text)
+                cover_page = next(index for index, text in enumerate(pages) if "Contenido de carátula" in text)
                 trace_page = next(
                     index for index, text in enumerate(pages) if "CÓDIGO" in text
                 )
+                index_page = next(
+                    index for index, text in enumerate(pages) if "ÍNDICE" in text
+                )
+                self.assertEqual(cover_page, 0)
                 self.assertEqual(trace_page - cover_page, 2)
+                self.assertEqual(pages[cover_page + 1], "")
+                self.assertIn("Cabecera de trazabilidad", pages[trace_page])
+                self.assertEqual(index_page, trace_page + 1)
 
     def test_annex_covers_belong_to_master_and_keep_template_pages(self) -> None:
         """Las portadas se separan de los vínculos y mantienen la cabecera y el pie."""
@@ -528,7 +759,7 @@ class DocumentStructureTests(unittest.TestCase):
             project = root / "proyecto.json"
             project.touch()
             plan = root / "Plano de situación.pdf"
-            plan.write_bytes(b"plano externo")
+            _write_test_pdf(plan)
             master, _ = generate_project_package(
                 project, app, "Maestro.odm",
                 [
@@ -559,10 +790,10 @@ class DocumentStructureTests(unittest.TestCase):
             )
             from pypdf import PdfReader
 
-            for plan_pdf in expected_plan_pdfs:
-                reader = PdfReader(plan_pdf)
-                self.assertEqual(len(reader.pages), 1)
-                self.assertIn(plan_pdf.name, reader.pages[0].extract_text())
+            self.assertEqual(expected_plan_pdfs[0].read_bytes(), plan.read_bytes())
+            reader = PdfReader(expected_plan_pdfs[1])
+            self.assertEqual(len(reader.pages), 1)
+            self.assertIn(expected_plan_pdfs[1].name, reader.pages[0].extract_text())
             with ZipFile(plans_document) as archive:
                 plans_content = ET.fromstring(archive.read("content.xml"))
                 self.assertIsNone(plans_content.find(".//" + _tag("text:table-of-content")))
@@ -853,7 +1084,7 @@ class DocumentStructureTests(unittest.TestCase):
                 self.assertTrue(window._write_project_file(project))
                 selection = [{"kind": "template", "number": "01", "title": "Base", "outline": ["Datos"]}]
                 plan = root / "plano.pdf"
-                plan.write_bytes(b"plano")
+                _write_test_pdf(plan)
                 master, _ = generate_project_package(
                     project, window, "Maestro.odm", selection,
                     [{"title": "Plano", "file": str(plan)}], destination=first,
@@ -1138,8 +1369,8 @@ class DocumentStructureTests(unittest.TestCase):
         self.assertTrue(all(not (TEMPLATES / path).exists() for path in template_paths()))
         self.assertEqual(default_master_name("GEX2026/36718"), "GEX2026-36718-ProyectoConstructivo.odm")
 
-    def test_master_without_template_has_no_headers_or_footers(self) -> None:
-        """Genera índice y vínculos sin depender de una plantilla o logo incluidos."""
+    def test_master_without_template_has_document_footers_but_no_headers(self) -> None:
+        """Genera pies documentales sin depender de una plantilla o logo incluidos."""
         with TemporaryDirectory() as directory:
             root = Path(directory)
             project = root / "proyecto.json"
@@ -1161,11 +1392,20 @@ class DocumentStructureTests(unittest.TestCase):
                 styles = ET.fromstring(archive.read("styles.xml"))
                 content = ET.fromstring(archive.read("content.xml"))
                 self.assertFalse(any(
+                    page.get(_tag("style:name")) in {"ProjectBlankAfterCoverPage", "ProjectBlankWithHeaderPage"}
+                    for page in styles.iter(_tag("style:master-page"))
+                ))
+                self.assertFalse(any(
                     "".join(element.itertext()).strip()
                     for page in styles.iter(_tag("style:master-page"))
                     for element in page
-                    if element.tag.rsplit("}", 1)[-1].startswith(("header", "footer"))
+                    if element.tag.rsplit("}", 1)[-1].startswith("header")
                 ))
+                page = next(
+                    page for page in styles.iter(_tag("style:master-page"))
+                    if page.get(_tag("style:name")) == "ProjectDocumentPage1"
+                )
+                self.assertIn("DOCUMENTO Nº 1 - MEMORIA", "".join(page.itertext()))
                 self.assertNotIn("Pictures/ProjectLogo_estructura_documental.jpg", archive.namelist())
             memory = master.parent / DOCUMENT_FOLDERS[0] / f"{MEMORY_DOCUMENT_TITLE}.odt"
             with ZipFile(memory) as archive:
@@ -1215,7 +1455,7 @@ class DocumentStructureTests(unittest.TestCase):
                     project = root / "proyecto.json"
                     self.assertTrue(window._write_project_file(project))
                     plan_pdf = root / "plano # %.pdf"
-                    plan_pdf.write_bytes(b"plano")
+                    _write_test_pdf(plan_pdf)
                     plan_odt = root / "plano á.odt"
                     _new_report("Plano", "Proyecto", ReportSettings()).write(plan_odt)
                     master_template = root / "plantilla.odt"
@@ -1313,7 +1553,7 @@ class DocumentStructureTests(unittest.TestCase):
                                 if page.get(_tag("style:name")) == "ProjectDocumentPage2"
                             )
                             self.assertIn(
-                                "ANEJO Nº 1. CÁLCULO # %",
+                                "ANEJO Nº 1 - CÁLCULO # %",
                                 "".join(annex_page.find(_tag("style:footer")).itertext()),
                             )
                 finally:
@@ -1552,7 +1792,7 @@ class DocumentStructureTests(unittest.TestCase):
                     footer = document_page.find(_tag("style:footer"))
                     self.assertIsNotNone(footer)
                     self.assertIn(
-                        "ANEJO Nº 1. GESTIÓN DE RESIDUOS",
+                        "ANEJO Nº 1 - GESTIÓN DE RESIDUOS",
                         "".join(footer.itertext()),
                     )
                     traceability_page = next(
@@ -1579,6 +1819,18 @@ class DocumentStructureTests(unittest.TestCase):
                         "ÍNDICE GENERAL DEL PROYECTO",
                         "".join(index_page.find(_tag("style:footer")).itertext()),
                     )
+                    for page in (traceability_page, index_page):
+                        footer = page.find(_tag("style:footer"))
+                        number = footer.find(".//" + _tag("text:page-number"))
+                        parents = {child: parent for parent in footer.iter() for child in parent}
+                        number_style = next(
+                            node for node in styles.iter(_tag("style:style"))
+                            if node.get(_tag("style:name")) == parents[number].get(_tag("text:style-name"))
+                        )
+                        self.assertEqual(
+                            number_style.find(_tag("style:text-properties")).get(_tag("fo:font-weight")),
+                            "bold",
+                        )
                     self.assertEqual(
                         logo_resource,
                         "Pictures/ProjectLogo_estructura_documental.jpg",
@@ -1973,7 +2225,7 @@ class DocumentStructureTests(unittest.TestCase):
             destination = root / "entrega"
             destination.mkdir()
             plan_file = root / "plano.pdf"
-            plan_file.write_bytes(b"plano de prueba")
+            _write_test_pdf(plan_file)
             app = BudgetMainWindow()
             dialogs = []
             try:
@@ -2152,7 +2404,7 @@ class DocumentStructureTests(unittest.TestCase):
                 plan.setCheckState(0, Qt.CheckState.Checked)
                 self.assertTrue(dialog._copy_button.isEnabled())
                 source = Path(directory) / "plano.pdf"
-                source.write_bytes(b"plano de prueba")
+                _write_test_pdf(source)
                 dialog.tree.setCurrentItem(plan)
                 with patch.object(
                     QFileDialog, "getOpenFileName", return_value=(str(source), "PDF"),
@@ -2419,7 +2671,7 @@ class DocumentStructureTests(unittest.TestCase):
                     paragraphs = list(body)
                     covers = [
                         node for node in paragraphs
-                        if node.get(_tag("text:style-name")) == "ProjectMajorCoverNumber"
+                        if node.get(_tag("text:style-name"), "").startswith("ProjectMajorCoverNumber")
                     ]
                     self.assertEqual([node.text for node in covers],
                                      [f"DOCUMENTO Nº {number}" for number in expected])

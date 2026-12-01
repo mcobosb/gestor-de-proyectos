@@ -917,13 +917,9 @@ def generate_project_package(
                         Path(TECHNICAL_DOCUMENTS_FOLDER) / DOCUMENT_FOLDERS[1]
                         / (_safe_component(f"PLANO {index:02} - {title.upper()}") + ".pdf")
                     )
-                    _write_blank_plan_pdf(
-                        stage / pdf_relative, f"PLANO Nº {index:02}. {title.upper()}",
-                    )
-                    plan_pdfs.append(pdf_relative)
-                    plan_index_items.append((f"PLANO Nº {index:02}. {title}", pdf_relative))
                     source_text = str(plan.get("file", "")).strip()
                     relative_file = None
+                    source = None
                     if source_text:
                         source = Path(source_text).resolve(strict=True)
                         if not source.is_file():
@@ -937,6 +933,14 @@ def generate_project_package(
                         relative_file = plan_directory / filename
                         shutil.copy2(source, stage / relative_file)
                         plan_files.append(relative_file)
+                    if source is not None and source.suffix.casefold() == ".pdf":
+                        shutil.copy2(source, stage / pdf_relative)
+                    else:
+                        _write_blank_plan_pdf(
+                            stage / pdf_relative, f"PLANO Nº {index:02}. {title.upper()}",
+                        )
+                    plan_pdfs.append(pdf_relative)
+                    plan_index_items.append((f"PLANO Nº {index:02}. {title}", pdf_relative))
                     entries.append({
                         "text": f"PLANO Nº {index:02}. {title.upper()}",
                         "style": "P20",

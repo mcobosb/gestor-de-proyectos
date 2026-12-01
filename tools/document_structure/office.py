@@ -417,7 +417,7 @@ def _set_traceability_landscape(styles, page, base_page) -> None:
     page.set(_tag("style:page-layout-name"), name)
 
 
-def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
+def _prepare_master_sections(root, styles, *, has_cover: bool) -> tuple[str, str, str]:
     """Añade trazabilidad e índice con páginas propias y el diseño de la plantilla."""
     body = root.find(f"{_tag('office:body')}/{_tag('office:text')}")
     masters = styles.find(_tag("office:master-styles"))
@@ -449,32 +449,15 @@ def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
             name = style.get(_tag("style:parent-style-name"))
         return None
 
-    def empty_page_break(paragraph):
-        """Detecta un párrafo vacío de salto de página redundante antes de la trazabilidad."""
+    def empty_paragraph(paragraph):
+        """Identifica párrafos sin contenido ni elementos anclados."""
         if paragraph.tag != _tag("text:p") or "".join(paragraph.itertext()).strip():
             return False
-        if any(
+        return not any(
             node.tag != _tag("text:soft-page-break")
             for node in paragraph.iter()
             if node is not paragraph
-        ):
-            return False
-        breaks = {"before": None, "after": None}
-        name = paragraph.get(_tag("text:style-name"), "")
-        visited = set()
-        while name in paragraph_styles and name not in visited:
-            visited.add(name)
-            style = paragraph_styles[name]
-            properties = style.find(_tag("style:paragraph-properties"))
-            if properties is not None:
-                for position in breaks:
-                    value = properties.get(_tag(f"fo:break-{position}"))
-                    if breaks[position] is None and value is not None:
-                        breaks[position] = value
-            name = style.get(_tag("style:parent-style-name"))
-        return "page" in breaks.values() or paragraph.find(
-            _tag("text:soft-page-break")
-        ) is not None
+        )
 
     children = list(body)
     headings = {
@@ -488,11 +471,6 @@ def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
         )
     }
     trace_heading, index_heading = headings.values()
-    if trace_heading is not None:
-        trace_position = list(body).index(trace_heading)
-        if trace_position and empty_page_break(body[trace_position - 1]):
-            body.remove(body[trace_position - 1])
-            children = list(body)
     old_table = next((
         child for child in children if child.tag == _tag("table:table")
         and any(_is_traceability_header(row) for row in child.iter(_tag("table:table-row")))
@@ -506,6 +484,17 @@ def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
             old_table = following
     positions = [children.index(node) for node in (*headings.values(), old_table) if node is not None]
     cover_end = min(positions, default=len(children))
+    trace_page_hint = None
+    boundary_is_trace = cover_end < len(children) and children[cover_end] in (trace_heading, old_table)
+    while cover_end and empty_paragraph(children[cover_end - 1]):
+        if boundary_is_trace and trace_page_hint is None:
+            trace_page_hint = paragraph_page(children[cover_end - 1])
+        body.remove(children[cover_end - 1])
+        children = list(body)
+        cover_end -= 1
+    for child in children[cover_end:]:
+        if child is not trace_heading and child is not index_heading:
+            body.remove(child)
     cover_page = pages.get("Standard")
     if cover_page is None:
         cover_page = next(iter(pages.values()))
@@ -515,7 +504,10 @@ def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
                 page = paragraph_page(paragraph)
                 if page is not None:
                     cover_page = page
-    continuation = pages.get(cover_page.get(_tag("style:next-style-name")), cover_page)
+    continuation_base = trace_page_hint if trace_page_hint is not None else cover_page
+    continuation = pages.get(
+        continuation_base.get(_tag("style:next-style-name")), continuation_base,
+    )
     automatic = root.find(_tag("office:automatic-styles"))
     if automatic is None:
         automatic = ET.Element(_tag("office:automatic-styles"))
@@ -558,6 +550,8 @@ def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
         (index_heading, "ÍNDICE GENERAL DEL PROYECTO", "ProjectIndex"),
     ):
         base = paragraph_page(heading)
+        if prefix == "ProjectTraceability" and base is None:
+            base = trace_page_hint
         page = deepcopy(base if base is not None else continuation)
         page_name = prefix + "Page"
         page.set(_tag("style:name"), page_name)
@@ -605,16 +599,42 @@ def _prepare_master_sections(root, styles) -> tuple[str, str, str]:
     if list(body).index(trace_heading) > list(body).index(index_heading):
         body.remove(trace_heading)
         body.insert(list(body).index(index_heading), trace_heading)
-    if old_table is not None:
-        body.remove(old_table)
+    if has_cover and any(
+        "".join(child.itertext()).strip()
+        or any(node.tag in {_tag("draw:frame"), _tag("table:table")} for node in child.iter())
+        for child in children[:cover_end]
+    ):
+        blank_page = deepcopy(cover_page)
+        blank_page.set(_tag("style:name"), "ProjectBlankAfterCoverPage")
+        blank_page.set(_tag("style:next-style-name"), "ProjectBlankAfterCoverPage")
+        for section in list(blank_page):
+            if section.tag.rsplit("}", 1)[-1].startswith(("header", "footer")):
+                blank_page.remove(section)
+        masters.append(blank_page)
+        blank_style = ET.SubElement(automatic, _tag("style:style"), {
+            _tag("style:name"): "ProjectBlankAfterCover",
+            _tag("style:family"): "paragraph",
+            _tag("style:master-page-name"): "ProjectBlankAfterCoverPage",
+        })
+        ET.SubElement(blank_style, _tag("style:paragraph-properties"), {
+            _tag("fo:break-before"): "page",
+            _tag("fo:margin-top"): "0pt",
+            _tag("fo:margin-bottom"): "0pt",
+        })
+        body.insert(list(body).index(trace_heading), ET.Element(
+            _tag("text:p"), {_tag("text:style-name"): "ProjectBlankAfterCover"},
+        ))
     return (
         "ProjectTraceabilityPage", "ProjectIndexPage",
         continuation.get(_tag("style:name"), ""),
     )
 
 
-def _set_page_master_footer(root, page, label: str) -> None:
+def _set_page_master_footer(root, page, label: str, *, document: bool = False) -> None:
     """Asigna el rótulo y el número dinámico a los pies de una página maestra."""
+    if document and page.find(_tag("style:footer")) is None:
+        ET.SubElement(page, _tag("style:footer"))
+    number_style_name = None
     for footer_name in (
         "style:footer", "style:footer-first", "style:footer-left", "style:footer-right",
     ):
@@ -623,7 +643,9 @@ def _set_page_master_footer(root, page, label: str) -> None:
             continue
         paragraphs = list(footer.iter(_tag("text:p")))
         if not paragraphs:
-            continue
+            if not document:
+                continue
+            paragraphs = [ET.SubElement(footer, _tag("text:p"))]
         paragraph = next((
             item for item in paragraphs
             if item.find(".//" + _tag("text:page-number")) is not None
@@ -635,9 +657,73 @@ def _set_page_master_footer(root, page, label: str) -> None:
         )
         for child in list(paragraph):
             paragraph.remove(child)
-        paragraph.text = f"{label} - "
         page_number.text = page_number.text or "1"
-        paragraph.append(page_number)
+        page_number.tail = None
+        automatic = root.find(_tag("office:automatic-styles"))
+        if automatic is None:
+            raise ValueError("La plantilla no contiene estilos automáticos para el pie.")
+        if number_style_name is None:
+            used_names = {item.get(_tag("style:name")) for item in root.iter(_tag("style:style"))}
+            index = len(automatic)
+            number_style_name = f"ProjectFooterPageNumber{index}"
+            while number_style_name in used_names:
+                index += 1
+                number_style_name = f"ProjectFooterPageNumber{index}"
+            number_style = ET.SubElement(automatic, _tag("style:style"), {
+                _tag("style:name"): number_style_name, _tag("style:family"): "text",
+            })
+            ET.SubElement(number_style, _tag("style:text-properties"), {
+                _tag("fo:font-weight"): "bold",
+                _tag("style:font-weight-asian"): "bold",
+                _tag("style:font-weight-complex"): "bold",
+            })
+        number_span = ET.Element(_tag("text:span"), {_tag("text:style-name"): number_style_name})
+        number_span.append(page_number)
+        if not document:
+            paragraph.text = f"{label} - "
+            paragraph.append(number_span)
+            continue
+        from reportlab.pdfbase.pdfmetrics import stringWidth
+
+        layout = next((
+            item for item in automatic.findall(_tag("style:page-layout"))
+            if item.get(_tag("style:name")) == page.get(_tag("style:page-layout-name"))
+        ), None)
+        properties = layout.find(_tag("style:page-layout-properties")) if layout is not None else None
+        width = 350.0
+        if properties is not None:
+            margin = properties.get(_tag("fo:margin"), "2.5cm")
+            width = (
+                _template_length_to_points(properties.get(_tag("fo:page-width"), "21cm"))
+                - _template_length_to_points(properties.get(_tag("fo:margin-left"), margin))
+                - _template_length_to_points(properties.get(_tag("fo:margin-right"), margin))
+            ) * 0.8
+            if width <= 0:
+                raise ValueError("La plantilla no deja espacio para el pie de página.")
+        text_width = (
+            stringWidth(f"{label} · ", "Helvetica", 8)
+            + stringWidth("9999", "Helvetica-Bold", 8)
+        )
+        size = min(8.0, max(5.0, 8.0 * width / text_width))
+        used_names = {item.get(_tag("style:name")) for item in automatic}
+        index = len(automatic)
+        style_name = f"ProjectFooterText{index}"
+        while style_name in used_names:
+            index += 1
+            style_name = f"ProjectFooterText{index}"
+        style = ET.SubElement(automatic, _tag("style:style"), {
+            _tag("style:name"): style_name, _tag("style:family"): "text",
+        })
+        ET.SubElement(style, _tag("style:text-properties"), {
+            _tag("fo:font-family"): "Helvetica",
+            _tag("fo:font-size"): f"{size:.2f}pt",
+            _tag("style:font-size-asian"): f"{size:.2f}pt",
+            _tag("style:font-size-complex"): f"{size:.2f}pt",
+        })
+        paragraph.text = None
+        span = ET.SubElement(paragraph, _tag("text:span"), {_tag("text:style-name"): style_name})
+        span.text = f"{label} · "
+        span.append(number_span)
 
 
 def _set_template_section_footers(
@@ -806,15 +892,36 @@ def _document_footer_titles(
         for entry in entries
         if entry.get("href") and entry.get("text", "").strip()
     }
-    return [
-        titles.get(_master_link(path), path.stem).upper()
-        for path in links
-    ]
+    result = []
+    for path in links:
+        title = titles.get(_master_link(path), path.stem).upper()
+        document = path.parts[0] if path.parts else ""
+        if document.startswith("DOC01"):
+            annex = next((
+                entry for entry in entries
+                if entry.get("href") == _master_link(path) and "annex_number" in entry
+            ), None)
+            section = (
+                f"ANEJO Nº {annex['annex_number']} - {annex['annex_title']}"
+                if annex else "MEMORIA - MEMORIA"
+            )
+            result.append(f"DOCUMENTO Nº 1 - {section}")
+        elif document.startswith("DOC03"):
+            result.append(
+                "DOCUMENTO Nº 3 - PPTP - PLIEGO DE PRESCRIPCIONES TÉCNICAS PARTICULARES"
+            )
+        elif document.startswith("DOC04"):
+            result.append(f"DOCUMENTO Nº 4 - PRESUPUESTO - {title}")
+        else:
+            result.append(title)
+    return result
 
 
-def _add_document_master_pages(root, titles: list[str], *, base_page_name: str) -> None:
+def _add_document_master_pages(
+    root, titles: list[str], extra_pages: list[tuple[str, str]], *, base_page_name: str,
+) -> None:
     """Crea un estilo de página por documento con su nombre en el pie."""
-    if not titles:
+    if not titles and not extra_pages:
         return
     masters = root.find(_tag("office:master-styles"))
     if masters is None:
@@ -825,12 +932,14 @@ def _add_document_master_pages(root, titles: list[str], *, base_page_name: str) 
     ), None)
     if base is None:
         raise ValueError("No se encontró la página base de los documentos vinculados.")
-    for index, title in enumerate(titles, 1):
-        name = f"ProjectDocumentPage{index}"
+    page_titles = [
+        (f"ProjectDocumentPage{index}", title) for index, title in enumerate(titles, 1)
+    ] + extra_pages
+    for name, title in page_titles:
         page = deepcopy(base)
         page.set(_tag("style:name"), name)
         page.set(_tag("style:next-style-name"), name)
-        _set_page_master_footer(root, page, title)
+        _set_page_master_footer(root, page, title, document=True)
         masters.append(page)
 
 
@@ -1036,7 +1145,7 @@ def _append_index_and_sections(
         body.append(section)
 
 
-def _add_document_covers(root, entries: list[dict[str, str]], links: list[Path], page_name: str) -> None:
+def _add_document_covers(root, entries: list[dict[str, str]], links: list[Path]) -> None:
     """Inserta portadas de documentos seleccionados antes de sus subdocumentos."""
     covers = [entry for entry in entries if "cover" in entry]
     if not covers:
@@ -1045,25 +1154,17 @@ def _add_document_covers(root, entries: list[dict[str, str]], links: list[Path],
     automatic = root.find(_tag("office:automatic-styles"))
     if body is None or automatic is None:
         raise ValueError("El maestro no contiene el cuerpo o los estilos de los documentos.")
-    for role, size, weight in (("Number", "26pt", "normal"), ("Title", "32pt", "bold")):
-        attrs = {
-            _tag("style:name"): f"ProjectMajorCover{role}",
-            _tag("style:family"): "paragraph",
-        }
-        if role == "Number":
-            attrs[_tag("style:master-page-name")] = page_name
-        style = ET.SubElement(automatic, _tag("style:style"), attrs)
-        properties = {
-            _tag("fo:text-align"): "end", _tag("fo:margin-top"): "6cm" if role == "Number" else "0cm",
-            _tag("fo:margin-bottom"): "0cm", _tag("fo:line-height"): "115%",
-        }
-        if role == "Number":
-            properties.update({_tag("fo:break-before"): "page", _tag("fo:keep-with-next"): "always"})
-        ET.SubElement(style, _tag("style:paragraph-properties"), properties)
-        ET.SubElement(style, _tag("style:text-properties"), {
-            _tag("fo:font-size"): size, _tag("fo:font-weight"): weight,
-            _tag("style:font-size-asian"): size, _tag("style:font-size-complex"): size,
-        })
+    style = ET.SubElement(automatic, _tag("style:style"), {
+        _tag("style:name"): "ProjectMajorCoverTitle", _tag("style:family"): "paragraph",
+    })
+    ET.SubElement(style, _tag("style:paragraph-properties"), {
+        _tag("fo:text-align"): "end", _tag("fo:margin-top"): "0cm",
+        _tag("fo:margin-bottom"): "0cm", _tag("fo:line-height"): "115%",
+    })
+    ET.SubElement(style, _tag("style:text-properties"), {
+        _tag("fo:font-size"): "32pt", _tag("fo:font-weight"): "bold",
+        _tag("style:font-size-asian"): "32pt", _tag("style:font-size-complex"): "32pt",
+    })
     sections = [
         child for child in body if child.tag == _tag("text:section")
         and child.get(_tag("text:name"), "").startswith("Documento vinculado ")
@@ -1079,7 +1180,21 @@ def _add_document_covers(root, entries: list[dict[str, str]], links: list[Path],
             raise ValueError("La portada de documento no tiene un número, título o posición válido.")
         offset = int(position_text)
         position = list(body).index(sections[offset]) - 1 if offset < len(sections) else len(body)
-        number_paragraph = ET.Element(_tag("text:p"), {_tag("text:style-name"): "ProjectMajorCoverNumber"})
+        style_name = f"ProjectMajorCoverNumber{number}"
+        number_style = ET.SubElement(automatic, _tag("style:style"), {
+            _tag("style:name"): style_name, _tag("style:family"): "paragraph",
+            _tag("style:master-page-name"): f"ProjectMajorCoverPage{number}",
+        })
+        ET.SubElement(number_style, _tag("style:paragraph-properties"), {
+            _tag("fo:text-align"): "end", _tag("fo:margin-top"): "6cm",
+            _tag("fo:margin-bottom"): "0cm", _tag("fo:line-height"): "115%",
+            _tag("fo:break-before"): "page", _tag("fo:keep-with-next"): "always",
+        })
+        ET.SubElement(number_style, _tag("style:text-properties"), {
+            _tag("fo:font-size"): "26pt", _tag("fo:font-weight"): "normal",
+            _tag("style:font-size-asian"): "26pt", _tag("style:font-size-complex"): "26pt",
+        })
+        number_paragraph = ET.Element(_tag("text:p"), {_tag("text:style-name"): style_name})
         number_paragraph.text = label
         ET.SubElement(number_paragraph, _tag("text:bookmark"), {
             _tag("text:name"): f"ProjectMajorDocumentStart{number}",
@@ -1090,7 +1205,61 @@ def _add_document_covers(root, entries: list[dict[str, str]], links: list[Path],
         body.insert(position + 1, title_paragraph)
 
 
-def _add_plan_pages(root, entries: list[dict[str, str]], page_name: str, preview: str) -> None:
+def _plan_previews(
+    entries: list[dict[str, str]], folder: Path, names: list[str],
+) -> dict[str, tuple[str, bytes, float, float]]:
+    """Renderiza la primera página de cada PDF para la vista inicial del maestro."""
+    plans = [entry for entry in entries if "plan" in entry]
+    if not plans:
+        return {}
+    import pypdfium2 as pdfium
+
+    previews = {}
+    used = set(names)
+    root = folder.resolve(strict=True)
+    for entry in plans:
+        number = entry["plan"]
+        href = entry.get("href", "")
+        if not number.isdecimal() or number in previews or not href.startswith("../"):
+            raise ValueError("Un plano no tiene número o vínculo PDF válido.")
+        path = (root / unquote(href[3:])).resolve(strict=True)
+        if not path.is_relative_to(root) or not path.is_file():
+            raise ValueError("El vínculo del plano queda fuera de la entrega documental.")
+        try:
+            document = pdfium.PdfDocument(path)
+            try:
+                if len(document) == 0:
+                    raise ValueError(f"El PDF del plano no contiene páginas: {path.name}")
+                page = document[0]
+                try:
+                    page_width, page_height = page.get_size()
+                    if page_width <= 0 or page_height <= 0:
+                        raise ValueError(f"El PDF del plano tiene dimensiones no válidas: {path.name}")
+                    bitmap = page.render(scale=min(1.0, 2000 / max(page_width, page_height)))
+                    try:
+                        output = BytesIO()
+                        bitmap.to_pil().save(output, format="PNG")
+                    finally:
+                        bitmap.close()
+                finally:
+                    page.close()
+            finally:
+                document.close()
+        except pdfium.PdfiumError as exc:
+            raise ValueError(f"No se pudo leer el PDF del plano {path.name}: {exc}") from exc
+        resource = f"Pictures/ProjectPlanPreview{number}.png"
+        suffix = 2
+        while resource in used:
+            resource = f"Pictures/ProjectPlanPreview{number}_{suffix}.png"
+            suffix += 1
+        used.add(resource)
+        previews[number] = (resource, output.getvalue(), page_width, page_height)
+    return previews
+
+
+def _add_plan_pages(
+    root, entries: list[dict[str, str]], previews: dict[str, tuple[str, bytes, float, float]],
+) -> None:
     """Inserta una página con un PDF gráfico enlazado por cada plano."""
     plans = [entry for entry in entries if "plan" in entry]
     if not plans:
@@ -1110,14 +1279,6 @@ def _add_plan_pages(root, entries: list[dict[str, str]], page_name: str, preview
     if cover_number is None:
         raise ValueError("Los planos no tienen una portada documental válida.")
     position = list(body).index(cover_number) + 2
-    paragraph_style = ET.SubElement(automatic, _tag("style:style"), {
-        _tag("style:name"): "ProjectPlanPage", _tag("style:family"): "paragraph",
-        _tag("style:master-page-name"): page_name,
-    })
-    ET.SubElement(paragraph_style, _tag("style:paragraph-properties"), {
-        _tag("fo:break-before"): "page", _tag("fo:text-align"): "center",
-        _tag("fo:margin-top"): "0pt", _tag("fo:margin-bottom"): "0pt",
-    })
     graphic_style = ET.SubElement(automatic, _tag("style:style"), {
         _tag("style:name"): "ProjectPlanGraphic", _tag("style:family"): "graphic",
     })
@@ -1130,15 +1291,27 @@ def _add_plan_pages(root, entries: list[dict[str, str]], page_name: str, preview
         href = entry.get("href", "")
         if not number.isdecimal() or not href:
             raise ValueError("Un plano no tiene número o vínculo PDF válido.")
-        paragraph = ET.Element(_tag("text:p"), {_tag("text:style-name"): "ProjectPlanPage"})
+        paragraph_style = ET.SubElement(automatic, _tag("style:style"), {
+            _tag("style:name"): f"ProjectPlanParagraph{number}", _tag("style:family"): "paragraph",
+            _tag("style:master-page-name"): f"ProjectPlanPage{number}",
+        })
+        ET.SubElement(paragraph_style, _tag("style:paragraph-properties"), {
+            _tag("fo:break-before"): "page", _tag("fo:text-align"): "center",
+            _tag("fo:margin-top"): "0pt", _tag("fo:margin-bottom"): "0pt",
+        })
+        paragraph = ET.Element(_tag("text:p"), {
+            _tag("text:style-name"): f"ProjectPlanParagraph{number}",
+        })
         paragraph.text = entry["text"]
         ET.SubElement(paragraph, _tag("text:bookmark"), {
             _tag("text:name"): f"ProjectPlanStart{number}",
         })
+        preview, _, page_width, page_height = previews[number]
+        scale = min(15 / page_width, 21.22 / page_height)
         frame = ET.SubElement(paragraph, _tag("draw:frame"), {
             _tag("draw:style-name"): "ProjectPlanGraphic", _tag("draw:name"): f"ProjectPlan{number}",
-            _tag("text:anchor-type"): "char", _tag("svg:width"): "15cm",
-            _tag("svg:height"): "21.22cm", _tag("draw:z-index"): "0",
+            _tag("text:anchor-type"): "char", _tag("svg:width"): f"{page_width * scale:.4f}cm",
+            _tag("svg:height"): f"{page_height * scale:.4f}cm", _tag("draw:z-index"): "0",
         })
         for resource, mime in ((href, "application/pdf"), (preview, "image/png")):
             ET.SubElement(frame, _tag("draw:image"), {
@@ -1260,15 +1433,22 @@ def write_project_master(
     master_page_names = [
         f"ProjectDocumentPage{index}" for index in range(1, len(footer_titles) + 1)
     ]
+    document_names = {"1": "MEMORIA", "2": "PLANOS", "3": "PPTP", "4": "PRESUPUESTO"}
+    extra_pages = [
+        (f"ProjectMajorCoverPage{entry['cover']}",
+         f"DOCUMENTO Nº {entry['cover']} - {document_names[entry['cover']]}")
+        for entry in index_entries if entry.get("cover") in document_names
+    ]
+    for entry in index_entries:
+        if "plan" in entry:
+            number, _, title = entry["text"].partition(". ")
+            extra_pages.append((
+                f"ProjectPlanPage{entry['plan']}",
+                f"DOCUMENTO Nº 2 - {number} - {title}",
+            ))
     with ZipFile(template_source) as original, ZipFile(output, "w", ZIP_DEFLATED) as result:
         names = original.namelist()
-        plan_preview = None
-        if any("plan" in entry for entry in index_entries):
-            plan_preview = "Pictures/ProjectPlanPreview.png"
-            suffix = 2
-            while plan_preview in names:
-                plan_preview = f"Pictures/ProjectPlanPreview{suffix}.png"
-                suffix += 1
+        plan_previews = _plan_previews(index_entries, folder, names)
         library_path = f"Basic/{LIBRARY_NAME}/script-lb.xml"
         macros = macro_entries(
             original.read("Basic/script-lc.xml") if "Basic/script-lc.xml" in names else None,
@@ -1282,7 +1462,7 @@ def write_project_master(
                     if section.tag.rsplit("}", 1)[-1].startswith(("header", "footer")):
                         page.remove(section)
         traceability_page, index_page, document_page = _prepare_master_sections(
-            template_content, template_styles,
+            template_content, template_styles, has_cover=source is not None,
         )
         _merge_index_source_styles(template_styles, links, folder)
         logo_resource = _logo_resource_name(original.namelist()) if logo is not None else None
@@ -1315,10 +1495,10 @@ def write_project_master(
                         root = ET.fromstring(data)
                     _style_traceability(root, text_styles)
                     _style_document_page_breaks(root, master_page_names)
-                    _add_document_covers(root, index_entries, links, document_page)
+                    _add_document_covers(root, index_entries, links)
                     _add_annex_covers(root, index_entries, links)
-                    if plan_preview is not None:
-                        _add_plan_pages(root, index_entries, document_page, plan_preview)
+                    if plan_previews:
+                        _add_plan_pages(root, index_entries, plan_previews)
                     root.set("xmlns:ooow", _WRITER_NAMESPACE)
                     body = root.find(f"{_tag('office:body')}/{_tag('office:text')}")
                     if body is None:
@@ -1346,7 +1526,9 @@ def write_project_master(
                     _set_template_section_footers(
                         root, traceability_page, index_page,
                     )
-                    _add_document_master_pages(root, footer_titles, base_page_name=document_page)
+                    _add_document_master_pages(
+                        root, footer_titles, extra_pages, base_page_name=document_page,
+                    )
                 data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
             elif name == "META-INF/manifest.xml":
                 manifest = ET.fromstring(data)
@@ -1363,9 +1545,9 @@ def write_project_master(
                         _tag("manifest:full-path"): logo_resource,
                         _tag("manifest:media-type"): "image/jpeg",
                     })
-                if plan_preview is not None:
+                for resource, _, _, _ in plan_previews.values():
                     ET.SubElement(manifest, _tag("manifest:file-entry"), {
-                        _tag("manifest:full-path"): plan_preview,
+                        _tag("manifest:full-path"): resource,
                         _tag("manifest:media-type"): "image/png",
                     })
                 declared_paths = {
@@ -1391,12 +1573,8 @@ def write_project_master(
             result.writestr(name, data)
         if logo_resource is not None and logo_size is not None:
             result.writestr(logo_resource, logo_data)
-        if plan_preview is not None:
-            from PIL import Image
-
-            preview = BytesIO()
-            Image.new("RGB", (16, 16), "white").save(preview, format="PNG")
-            result.writestr(plan_preview, preview.getvalue())
+        for resource, data, _, _ in plan_previews.values():
+            result.writestr(resource, data)
         for path, data in macros.items():
             result.writestr(path, data)
 
