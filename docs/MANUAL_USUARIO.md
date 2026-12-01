@@ -666,7 +666,7 @@ En el menú **Informes** de la ventana principal están:
 | Opción | Contenido |
 | --- | --- |
 | Mediciones | Capítulos, código, unidad, resumen, descripción, desglose de mediciones y medición total, sin precios ni importes |
-| Cuadro de precios 1 y 2 por capitulos | Precio unitario y cuadro agrupado de costes por capítulo |
+| Cuadro de precios 1 y 2 por capítulos | Precio unitario y cuadro agrupado de costes por capítulo |
 | Descompuestos | Recursos y rendimientos de cada partida |
 | Materiales | Materiales utilizados, cantidades acumuladas e importes |
 | Precios Auxiliares | Descomposición de auxiliares empleados |

@@ -78,7 +78,7 @@ def budget_report_columns(report: str):
         "Mediciones": (
             ["CÓDIGO", "UD", "RESUMEN"], [50, 15, CONTENT_WIDTH - 65],
         ),
-        "Cuadro de precios 1 y 2 por capitulos": (
+        "Cuadro de precios 1 y 2 por capítulos": (
             ["CÓDIGO", "UD", "RESUMEN", "PRECIO"], [50, 15, CONTENT_WIDTH - 115, 50],
         ),
         "Descompuestos": (

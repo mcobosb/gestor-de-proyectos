@@ -865,7 +865,7 @@ _TEXT = {
     "Sin partida seleccionada.": ("No item selected.", "Aucun poste sélectionné."),
     "Recursos": ("Resources", "Ressources"),
     "Descompuestos": ("Breakdowns", "Décompositions"),
-    "Cuadro de precios 1 y 2 por capitulos": ("Price list 1 and 2 by chapters", "Bordereau de prix 1 et 2 par chapitres"),
+    "Cuadro de precios 1 y 2 por capítulos": ("Price list 1 and 2 by chapters", "Bordereau de prix 1 et 2 par chapitres"),
     "Materiales": ("Materials", "Matériaux"),
     "Precios Auxiliares": ("Auxiliary prices", "Prix auxiliaires"),
     "Presupuesto mediciones": ("Measured budget", "Budget quantitatif"),

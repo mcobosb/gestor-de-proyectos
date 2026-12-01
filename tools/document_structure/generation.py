@@ -365,12 +365,28 @@ def _safe_component(value: str) -> str:
 
 
 def _write_blank_plan_pdf(target: Path, title: str) -> None:
-    """Escribe una página PDF vacía con el título del plano en sus metadatos."""
+    """Escribe una página PDF con el título y el nombre de archivo del plano."""
     from reportlab.lib.pagesizes import A4
+    from reportlab.lib.utils import simpleSplit
     from reportlab.pdfgen.canvas import Canvas
 
     canvas = Canvas(str(target), pagesize=A4)
     canvas.setTitle(title)
+    canvas.setFont("Helvetica-Bold", 12)
+    title_lines = simpleSplit(title, "Helvetica-Bold", 12, A4[0] - 72)
+    title_text = canvas.beginText(36, A4[1] / 2 + 18)
+    title_text.setLeading(15)
+    for line in title_lines:
+        title_text.textLine(line)
+    canvas.drawText(title_text)
+    canvas.setFont("Helvetica", 9)
+    filename_lines = simpleSplit(target.name, "Helvetica", 9, A4[0] - 72)
+    filename_y = A4[1] / 2 + 18 - 15 * len(title_lines) - 12
+    filename_text = canvas.beginText(36, filename_y)
+    filename_text.setLeading(12)
+    for line in filename_lines:
+        filename_text.textLine(line)
+    canvas.drawText(filename_text)
     canvas.showPage()
     canvas.save()
 

@@ -1000,7 +1000,7 @@ def append_report_odt(app, report: str, document, *, embedded: bool = False) -> 
     def chapter(code, *, new_page=False):
         """Añade el título del capítulo y su nombre visible."""
         label = f"{format_chapter_code(code)} — {app._chapter_title(code)}"
-        if report == "Cuadro de precios 1 y 2 por capitulos":
+        if report == "Cuadro de precios 1 y 2 por capítulos":
             label = f"{document.page_titles[document.current_page]} · {label}"
         document.chapter(
             format_chapter_code(code), app._chapter_title(code), new_page=new_page,
@@ -1147,7 +1147,7 @@ def append_report_odt(app, report: str, document, *, embedded: bool = False) -> 
                     document.paragraph(words, style="AmountInWords")
                 document.space(4 * 72 / 25.4)
     else:
-        for section in ((1, 2) if report == "Cuadro de precios 1 y 2 por capitulos" else (0,)):
+        for section in ((1, 2) if report == "Cuadro de precios 1 y 2 por capítulos" else (0,)):
             if section:
                 document.section(f"CUADRO DE PRECIOS {section}")
             for chapter_index, (code, items) in enumerate(groups):

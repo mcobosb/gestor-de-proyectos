@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 REPORT_NAMES = (
     "Mediciones",
-    "Cuadro de precios 1 y 2 por capitulos",
+    "Cuadro de precios 1 y 2 por capítulos",
     "Descompuestos",
     "Materiales",
     "Precios Auxiliares",
@@ -35,7 +35,7 @@ REPORT_NAMES = (
     "Presupuesto resumen",
 )
 REPORT_TITLES = {
-    "Cuadro de precios 1 y 2 por capitulos": "CUADRO DE PRECIOS 1",
+    "Cuadro de precios 1 y 2 por capítulos": "CUADRO DE PRECIOS 1",
     "Mediciones": "MEDICIONES",
     "Descompuestos": "CUADRO DE PRECIOS DESCOMPUESTOS",
     "Materiales": "LISTADO ELEMENTALES VALORADOS\n(PRESUPUESTO)",
@@ -428,7 +428,7 @@ def build_pdf_report(
         )
         if not embedded:
             label = f"{format_chapter_code(code)} — {app._chapter_title(code)}"
-            if report == "Cuadro de precios 1 y 2 por capitulos":
+            if report == "Cuadro de precios 1 y 2 por capítulos":
                 label = f"CUADRO DE PRECIOS {section} · {label}"
             block._contents_heading = (1, label)
         story.append(block)
@@ -542,7 +542,7 @@ def build_pdf_report(
         if not auxiliaries:
             story.append(text("No hay precios auxiliares en las descomposiciones del proyecto."))
     else:
-        sections = (1, 2) if report == "Cuadro de precios 1 y 2 por capitulos" else (0,)
+        sections = (1, 2) if report == "Cuadro de precios 1 y 2 por capítulos" else (0,)
         for section_index, section in enumerate(sections):
             if section_index:
                 story.append(PageBreak())

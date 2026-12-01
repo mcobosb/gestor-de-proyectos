@@ -818,7 +818,7 @@ class ReportLayoutTests(unittest.TestCase):
                     fonts = [font.get_object().get("/BaseFont", "") for font in page["/Resources"]["/Font"].values()]
                     self.assertTrue(any("Bold" in name for name in fonts))
                     self.assertTrue(any("Arial" in name or "Helvetica" in name for name in fonts))
-                if name == "Cuadro de precios 1 y 2 por capitulos":
+                if name == "Cuadro de precios 1 y 2 por capítulos":
                     self.assertIn("CUADRO DE PRECIOS 1", reader.pages[0].extract_text())
                     self.assertIn("CUADRO DE PRECIOS 2", reader.pages[1].extract_text())
                     self.assertNotIn("CUADRO DE PRECIOS 1", reader.pages[1].extract_text())
@@ -837,7 +837,7 @@ class ReportLayoutTests(unittest.TestCase):
                     styles = ElementTree.fromstring(archive.read("styles.xml"))
                     report_text = " ".join((*content.itertext(), *styles.itertext()))
                     expected_titles = {
-                        "Cuadro de precios 1 y 2 por capitulos": "CUADRO DE PRECIOS 1",
+                        "Cuadro de precios 1 y 2 por capítulos": "CUADRO DE PRECIOS 1",
                         "Mediciones": "MEDICIONES",
                         "Descompuestos": "CUADRO DE PRECIOS DESCOMPUESTOS",
                         "Materiales": "LISTADO ELEMENTALES VALORADOS",
@@ -851,7 +851,7 @@ class ReportLayoutTests(unittest.TestCase):
                         archive,
                         {"ReportTitle", "ProjectTitle"} |
                         ({"ChapterTitle", "TableItemTitle", "ItemDescription", "AmountInWords"}
-                         if name == "Cuadro de precios 1 y 2 por capitulos" else set()),
+                         if name == "Cuadro de precios 1 y 2 por capítulos" else set()),
                     )
                     self.assertIsNone(archive.testzip())
 
@@ -893,7 +893,7 @@ class ReportLayoutTests(unittest.TestCase):
         from pypdf import PdfReader
 
         reports = (
-            ("Cuadro de precios 1 y 2 por capitulos", False),
+            ("Cuadro de precios 1 y 2 por capítulos", False),
             ("Descompuestos", False),
             ("Presupuesto mediciones", False),
             (CERTIFICATION_REPORT_NAMES[1], True),
@@ -925,7 +925,7 @@ class ReportLayoutTests(unittest.TestCase):
                         "2026-10-01", 1, "Oct 26",
                     )
                 else:
-                    write_pdf(self.app, "Cuadro de precios 1 y 2 por capitulos", target)
+                    write_pdf(self.app, "Cuadro de precios 1 y 2 por capítulos", target)
                 spans = self.spans(PdfReader(target).pages[0])
                 code = next(span for span in spans if span[0] == "P1")
                 summary = next(span for span in spans if span[0] == "Resumen singular")
@@ -965,7 +965,7 @@ class ReportLayoutTests(unittest.TestCase):
 
         self.app.project_title = "Proyecto con un nombre largo " * 25
         target = self.folder / "long-title.pdf"
-        write_pdf(self.app, "Cuadro de precios 1 y 2 por capitulos", target)
+        write_pdf(self.app, "Cuadro de precios 1 y 2 por capítulos", target)
         spans = self.spans(PdfReader(target).pages[0])
         title_lines = [span for span in spans if "Proyecto con" in span[0]]
         chapter = next(span for span in spans if span[0] == "Capitulo singular")
@@ -994,7 +994,7 @@ class ReportLayoutTests(unittest.TestCase):
             for extension, writer in (("pdf", write_pdf), ("odt", write_report_odt)):
                 with self.subTest(percentage=percentage, format=extension):
                     target = self.folder / f"overhead-{percentage}.{extension}"
-                    writer(self.app, "Cuadro de precios 1 y 2 por capitulos", target)
+                    writer(self.app, "Cuadro de precios 1 y 2 por capítulos", target)
                     if extension == "pdf":
                         text = "\n".join(page.extract_text() for page in PdfReader(target).pages[1:])
                     else:
@@ -1494,7 +1494,7 @@ class ReportLayoutTests(unittest.TestCase):
         cases = [
             ("summary", "Presupuesto resumen"),
             ("details", "Presupuesto mediciones"),
-            ("prices", "Cuadro de precios 1 y 2 por capitulos"),
+            ("prices", "Cuadro de precios 1 y 2 por capítulos"),
             ("measurements", "Mediciones"),
             ("certification", CERTIFICATION_REPORT_NAMES[1]),
         ]

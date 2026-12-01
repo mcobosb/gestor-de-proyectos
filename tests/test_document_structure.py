@@ -479,7 +479,7 @@ class DocumentStructureTests(unittest.TestCase):
             for plan_pdf in expected_plan_pdfs:
                 reader = PdfReader(plan_pdf)
                 self.assertEqual(len(reader.pages), 1)
-                self.assertFalse(reader.pages[0].extract_text())
+                self.assertIn(plan_pdf.name, reader.pages[0].extract_text())
             with ZipFile(plans_document) as archive:
                 plans_content = ET.fromstring(archive.read("content.xml"))
                 self.assertIsNone(plans_content.find(".//" + _tag("text:table-of-content")))
@@ -564,6 +564,15 @@ class DocumentStructureTests(unittest.TestCase):
             self.assertEqual(
                 unquote(plan_link.get(_tag("xlink:href"))),
                 f"../{DOCUMENT_FOLDERS[1]}/PLANO 01 - SITUACIÓN.pdf",
+            )
+            plan_frame = next(
+                node for node in content.iter(_tag("draw:frame"))
+                if node.get(_tag("draw:name")) == "ProjectPlan1"
+            )
+            pdf_link = plan_frame.find(_tag("draw:image"))
+            self.assertEqual(
+                unquote(pdf_link.get(_tag("xlink:href"))),
+                f"../{DOCUMENT_FOLDERS[1]}/{expected_plan_pdfs[0].name}",
             )
             self.assertEqual(
                 plan_entry.find(".//" + _tag("text:bookmark-ref")).get(_tag("text:ref-name")),

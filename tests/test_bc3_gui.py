@@ -3183,7 +3183,7 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
 
         expectations = {
             "Mediciones": ("Partida <uno>", "MEDICIÓN TOTAL"),
-            "Cuadro de precios 1 y 2 por capitulos": ("Partida <uno>", "TREINTA Y DOS"),
+            "Cuadro de precios 1 y 2 por capítulos": ("Partida <uno>", "TREINTA Y DOS"),
             "Descompuestos": ("Operario", "14,00"),
             "Materiales": ("Material", "303,00"),
             "Precios Auxiliares": ("No hay precios auxiliares",),
@@ -3220,7 +3220,7 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
                 self.assertIn("Proyecto de prueba", report)
                 self.assertIn("Autora de prueba", report)
                 self.assertAlmostEqual(float(reader.pages[0].mediabox.width), 595.28, delta=0.1)
-                if name == "Cuadro de precios 1 y 2 por capitulos":
+                if name == "Cuadro de precios 1 y 2 por capítulos":
                     self.assertIn("CUADRO DE PRECIOS 1", report)
                     self.assertIn("CUADRO DE PRECIOS 2", report)
                 elif name == "Descompuestos":
