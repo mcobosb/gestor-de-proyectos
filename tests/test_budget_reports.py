@@ -194,6 +194,25 @@ class ReportCalculationsTests(unittest.TestCase):
                 self.assertEqual(_read_report_template(""), (None, "", 0, 0, ""))
                 self.assertEqual(_report_template_path(str(old_template)), old_template)
 
+    def test_table_header_uses_arial_narrow_without_report_layout(self):
+        """Mantiene la fuente de TableHeader aunque no exista maquetador PDF."""
+        from odt_reports import _OdtReport, _tag
+
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "tabla.odt"
+            document = _OdtReport("Informe", "Proyecto", "")
+            document.table(["CÓDIGO", "RESUMEN"], [["01", "Contenido"]])
+            document.write(target)
+            with ZipFile(target) as archive:
+                styles = ElementTree.fromstring(archive.read("styles.xml"))
+            header = next(
+                style for style in styles.iter(_tag("style:style"))
+                if style.get(_tag("style:name")) == "TableHeader"
+            )
+            properties = header.find(_tag("style:text-properties"))
+            self.assertEqual(properties.get(_tag("fo:font-family")), "Arial Narrow")
+            self.assertEqual(properties.get(_tag("fo:font-weight")), "bold")
+
     def test_reports_generate_without_template_or_unrequested_logo_and_expediente(self):
         """Generate PDF and ODT content without a template, logo or expediente marker."""
         from bc3_gui import ProjectItem
@@ -758,6 +777,73 @@ class ReportLayoutTests(unittest.TestCase):
         self.app.project_title = "Proyecto singular"
         self.app.report_settings = ReportSettings(author="Autoria singular")
 
+    def test_budget_measurements_omit_legacy_safety_descriptions(self):
+        """Omite textos automáticos antiguos sin alterar descripciones del proyecto."""
+        from bc3_gui import ProjectItem
+        from odt_reports import _tag
+        from pypdf import PdfReader
+
+        descriptions = (
+            "Unidad vinculada a partidas del presupuesto; cantidad mínima propuesta. Revisar por técnico competente.",
+            "Partida propuesta por la matriz de Seguridad y Salud. Revisar por técnico competente.",
+        )
+        self.app.budget_items = [
+            ProjectItem(f"SS-{index}", "01#", "ud", f"Unidad {index}", 1, 10,
+                        text=description, source=f"SS:{index}")
+            for index, description in enumerate(descriptions)
+        ] + [
+            ProjectItem("SS-TECH", "01#", "ud", "Partida revisada", 1, 10,
+                        text="Descripción técnica redactada.", source="SS:TECH"),
+            ProjectItem("MANUAL", "01#", "ud", "Partida manual", 1, 10,
+                        text=descriptions[0]),
+        ]
+        for extension, writer in (("pdf", write_pdf), ("odt", write_report_odt)):
+            with self.subTest(format=extension):
+                target = self.folder / f"presupuesto.{extension}"
+                writer(self.app, "Presupuesto mediciones", target)
+                if extension == "pdf":
+                    text = " ".join(page.extract_text() or "" for page in PdfReader(target).pages)
+                    text = " ".join(text.split())
+                else:
+                    with ZipFile(target) as archive:
+                        content = ElementTree.fromstring(archive.read("content.xml"))
+                    text = " ".join("".join(p.itertext()) for p in content.iter(_tag("text:p")))
+                self.assertEqual(text.count(descriptions[0]), 1)
+                self.assertNotIn(descriptions[1], text)
+                self.assertIn("Descripción técnica redactada.", text)
+        self.assertEqual(self.app.budget_items[0].text, descriptions[0])
+        self.assertEqual(self.app.budget_items[1].text, descriptions[1])
+
+    def test_price_table_headers_keep_table_typography_inside_page_header(self):
+        """La tipografía de cabecera de página no sustituye la de cabecera de tabla."""
+        from odt_reports import _tag
+
+        for table_style, font in (({}, "Arial Narrow"), ({"font": "Courier New"}, "Courier New")):
+            with self.subTest(table_style=table_style):
+                self.app.report_settings.text_styles = {
+                    "header": {"font": "Arial"}, "table_header": table_style,
+                }
+                target = self.folder / "prices.odt"
+                write_report_odt(self.app, REPORT_NAMES[1], target)
+                with ZipFile(target) as archive:
+                    styles = ElementTree.fromstring(archive.read("styles.xml"))
+                named = {
+                    style.get(_tag("style:name")): style
+                    for style in styles.findall(f"{_tag('office:styles')}/{_tag('style:style')}")
+                }
+                for name in ("TableHeader", "TableHeaderRight"):
+                    props = named[name].find(_tag("style:text-properties"))
+                    self.assertEqual(props.get(_tag("fo:font-family")), font)
+                for page_name in ("Section1", "Section2"):
+                    page = next(page for page in styles.iter(_tag("style:master-page"))
+                                if page.get(_tag("style:name")) == page_name)
+                    paragraphs = [p for p in page.iter(_tag("text:p"))
+                                  if p.text in {"RESUMEN", "PRECIO"}]
+                    self.assertEqual(
+                        [p.get(_tag("text:style-name")) for p in paragraphs],
+                        ["TableHeader", "TableHeaderRight"],
+                    )
+
     def assert_odt_styles(self, archive, expected_used_styles=()):
         """Verify ODT paragraphs and cells reference declared reusable styles."""
         namespaces = {
@@ -811,6 +897,183 @@ class ReportLayoutTests(unittest.TestCase):
 
         page.extract_text(visitor_text=visitor)
         return values
+
+    def test_budget_and_certification_template_footer_fields(self):
+        """Sustituye los campos del pie en PDF y ODT, también en varias páginas."""
+        import os
+        import shutil
+        import subprocess
+        from tests._report_template import write_report_template
+        from bc3_gui import ProjectItem
+        from odt_reports import _tag
+        from pypdf import PdfReader
+
+        base = write_report_template(self.folder / "base.odt")
+        template = self.folder / "footer.odt"
+        with ZipFile(base) as source, ZipFile(template, "w") as target:
+            for entry in source.infolist():
+                data = source.read(entry.filename)
+                if entry.filename == "styles.xml":
+                    root = ElementTree.fromstring(data)
+                    footer = root.find(f".//{_tag('style:footer')}")
+                    footer.clear()
+                    paragraph = ElementTree.SubElement(footer, _tag("text:p"))
+                    paragraph.set(_tag("text:style-name"), "FooterText")
+                    ElementTree.SubElement(paragraph, _tag("text:span")).text = "{{CAPI"
+                    ElementTree.SubElement(paragraph, _tag("text:span")).text = "TULO}} - {{no_"
+                    ElementTree.SubElement(paragraph, _tag("text:span")).text = "pagina}}"
+                    data = ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
+                target.writestr(entry, data)
+        self.app.report_settings.template_path = str(template)
+        self.app.budget_items = [
+            ProjectItem(
+                code=f"P{index}", unit="m", summary=f"Partida {index}", chapter="01#",
+                text="Descripción detallada para comprobar la paginación. " * 3,
+                measurement=10, unit_price=10, certifications={"2026-10-01": 100},
+            )
+            for index in range(32)
+        ]
+        for kind, title in (("budget", "MEDICIONES"), ("certification", "RESUMEN DE CERTIFICACIÓN")):
+            for output_format in ("pdf", "odt"):
+                with self.subTest(kind=kind, output_format=output_format):
+                    target = self.folder / f"{kind}.{output_format}"
+                    if kind == "budget":
+                        (write_pdf if output_format == "pdf" else write_report_odt)(
+                            self.app, "Mediciones", target,
+                        )
+                    else:
+                        (write_certification_pdf if output_format == "pdf" else write_certification_odt)(
+                            self.app.budget_items, self.app._chapter_title, self.app._project_title(),
+                            self.app.report_settings, CERTIFICATION_REPORT_NAMES[0],
+                            target, "2026-10-01", 1, "Oct 26",
+                        )
+                    if output_format == "pdf":
+                        pages = PdfReader(target).pages
+                        if kind == "budget":
+                            self.assertGreater(len(pages), 1)
+                        for index, page in enumerate(pages, 1):
+                            text = " ".join(page.extract_text().split())
+                            footer = " ".join(span[0] for span in self.spans(page) if span[2] < 90)
+                            self.assertIn(title, footer)
+                            self.assertRegex(footer, rf" - {index}(?:\s|$)")
+                            self.assertNotIn("{{", text)
+                    else:
+                        with ZipFile(target) as archive:
+                            styles = ElementTree.fromstring(archive.read("styles.xml"))
+                        footer = styles.find(f".//{_tag('style:footer')}")
+                        self.assertIn(title, "".join(footer.itertext()))
+                        self.assertNotIn("{{", "".join(footer.itertext()))
+                        self.assertIsNotNone(footer.find(f".//{_tag('text:page-number')}"))
+                        soffice = shutil.which("soffice") or str(
+                            Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+                            / "LibreOffice" / "program" / "soffice.exe"
+                        )
+                        if kind == "budget" and Path(soffice).is_file():
+                            rendered = self.folder / "rendered"
+                            rendered.mkdir()
+                            subprocess.run(
+                                [soffice, f"-env:UserInstallation={(self.folder / 'lo-profile').as_uri()}",
+                                 "--headless", "--convert-to", "pdf", "--outdir", str(rendered), str(target)],
+                                check=True, capture_output=True, timeout=90,
+                            )
+                            pages = PdfReader(rendered / "budget.pdf").pages
+                            self.assertGreater(len(pages), 1)
+                            for index, page in enumerate(pages, 1):
+                                text = " ".join(page.extract_text().split())
+                                self.assertIn(f"MEDICIONES - {index}", text)
+
+        pdf = self.folder / "precios.pdf"
+        write_pdf(self.app, "Cuadro de precios 1 y 2 por capítulos", pdf)
+        section_footers = []
+        for number, page in enumerate(PdfReader(pdf).pages, 1):
+            footer = " ".join(span[0] for span in self.spans(page) if span[2] < 90)
+            for section in (1, 2):
+                if f"CUADRO DE PRECIOS {section}" in footer:
+                    section_footers.append(section)
+                    self.assertIn(f" - {number}", footer)
+        self.assertIn(1, section_footers)
+        self.assertIn(2, section_footers)
+        odt = self.folder / "precios.odt"
+        write_report_odt(self.app, "Cuadro de precios 1 y 2 por capítulos", odt)
+        with ZipFile(odt) as archive:
+            styles = ElementTree.fromstring(archive.read("styles.xml"))
+        for section in (1, 2):
+            page = next(
+                node for node in styles.iter(_tag("style:master-page"))
+                if node.get(_tag("style:name")) == f"Section{section}"
+            )
+            footer = page.find(_tag("style:footer"))
+            self.assertIn(f"CUADRO DE PRECIOS {section}", "".join(footer.itertext()))
+            self.assertIsNotNone(footer.find(f".//{_tag('text:page-number')}"))
+
+    def test_budget_measurement_display_title_preserves_template_footer(self):
+        """Identifica el informe en todas las páginas sin cambiar el pie de plantilla."""
+        import os
+        import shutil
+        import subprocess
+        from tests._report_template import write_report_template
+        from bc3_gui import ProjectItem
+        from odt_reports import _tag
+        from pypdf import PdfReader
+
+        base = write_report_template(self.folder / "base.odt")
+        template = self.folder / "plantilla.odt"
+        with ZipFile(base) as source, ZipFile(template, "w") as target:
+            for entry in source.infolist():
+                data = source.read(entry.filename)
+                if entry.filename == "styles.xml":
+                    root = ElementTree.fromstring(data)
+                    footer = root.find(f".//{_tag('style:footer')}")
+                    footer.clear()
+                    ElementTree.SubElement(footer, _tag("text:p"), {
+                        _tag("text:style-name"): "FooterText",
+                    }).text = "{{capitulo}} - {{no_pagina}}"
+                    data = ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
+                target.writestr(entry, data)
+        self.app.report_settings.template_path = str(template)
+        self.app.budget_items = [
+            ProjectItem(
+                code=f"P{index}", unit="m", summary=f"Partida {index}", chapter="01#",
+                text="Descripción detallada para comprobar la paginación. " * 3,
+                measurement=10, unit_price=10,
+            )
+            for index in range(32)
+        ]
+        pdf = self.folder / "presupuesto.pdf"
+        odt = self.folder / "presupuesto.odt"
+        write_pdf(self.app, "Presupuesto mediciones", pdf)
+        write_report_odt(self.app, "Presupuesto mediciones", odt)
+        with ZipFile(odt) as archive:
+            styles = ElementTree.fromstring(archive.read("styles.xml"))
+        title = next(
+            paragraph for paragraph in styles.iter(_tag("text:p"))
+            if paragraph.get(_tag("text:style-name")) == "ReportTitle"
+        )
+        self.assertEqual("".join(title.itertext()), "PRESUPUESTO Y MEDICIONES")
+        footer = styles.find(f".//{_tag('style:footer')}")
+        self.assertEqual("".join(footer.itertext()), "PRESUPUESTO - 1")
+        self.assertIsNotNone(footer.find(f".//{_tag('text:page-number')}"))
+        soffice = shutil.which("soffice") or str(
+            Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+            / "LibreOffice" / "program" / "soffice.exe"
+        )
+        pdfs = [pdf]
+        if Path(soffice).is_file():
+            rendered = self.folder / "rendered"
+            rendered.mkdir()
+            subprocess.run(
+                [soffice, f"-env:UserInstallation={(self.folder / 'lo-profile').as_uri()}",
+                 "--headless", "--convert-to", "pdf", "--outdir", str(rendered), str(odt)],
+                check=True, capture_output=True, timeout=90,
+            )
+            pdfs.append(rendered / "presupuesto.pdf")
+        for output in pdfs:
+            pages = PdfReader(output).pages
+            self.assertGreater(len(pages), 1)
+            for number, page in enumerate(pages, 1):
+                text = " ".join(page.extract_text().split())
+                self.assertIn("PRESUPUESTO Y MEDICIONES", text)
+                self.assertIn(f"PRESUPUESTO - {number}", text)
 
     def test_measurement_pdf_headers_are_readable_at_ten_points(self):
         """Conserva completas las etiquetas dimensionales en los informes reales."""

@@ -10,6 +10,7 @@ import tempfile
 from xml.etree import ElementTree as ET
 
 from budget_reports import report_output_format
+from report_layout import FOOTER_CHAPTER_FIELD as _FOOTER_CHAPTER, FOOTER_PAGE_FIELD as _FOOTER_PAGE
 from .templates import (
     FORMULA_LEVEL, LIBRARY_PATH, Equation, NarrativeTable, calculated_tables, document_blocks,
     load_documents, template_variables,
@@ -240,8 +241,6 @@ _INLINE = re.compile(
     r"\[([^]\n]+)\]\((https?://[^)\s]+)\)|\b(BOE-A-\d{4}-\d+)\b|"
     r"\b([A-Za-z])_(intrinseco|utm|ut|ua|dm|hm|[nIaDtdhm12])\b|(\n)"
 )
-_FOOTER_CHAPTER = re.compile(r"\{\{cap[ií]tulo\}\}")
-_FOOTER_PAGE = re.compile(r"\{no_p[aá]gina\}")
 _TABLE_CITATION = re.compile(r"\(Tabla \d+\)\.$")
 
 

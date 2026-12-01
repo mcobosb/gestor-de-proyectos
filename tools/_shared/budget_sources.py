@@ -3,7 +3,19 @@ import re
 import unicodedata
 
 RCD_BUDGET_SOURCE = "RCD:"
+SAFETY_BUDGET_SOURCE = "SS:"
 TRANSPORT_PREFIX = "[RCD demolición] "
+_LEGACY_SAFETY_DESCRIPTIONS = {
+    "Unidad vinculada a partidas del presupuesto; cantidad mínima propuesta. Revisar por técnico competente.",
+    "Partida propuesta por la matriz de Seguridad y Salud. Revisar por técnico competente.",
+}
+
+
+def budget_item_description(item) -> str:
+    """Omite los avisos automáticos antiguos sin modificar la descripción guardada."""
+    if item.source.startswith(SAFETY_BUDGET_SOURCE) and item.text in _LEGACY_SAFETY_DESCRIPTIONS:
+        return ""
+    return item.text
 
 
 def matches_tool_chapter(tool: str, chapter: str, title: str) -> bool:

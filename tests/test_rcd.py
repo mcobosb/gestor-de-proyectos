@@ -289,6 +289,42 @@ class RcdReportTests(unittest.TestCase):
         self.assertIsInstance(story[-1], KeepTogether)
         self.assertAlmostEqual(story[-1]._content[0].height, 8 * 72 / 25.4)
 
+    def test_uppercase_footer_fields_are_not_duplicated(self):
+        """Respeta los marcadores de la plantilla del estudio de residuos."""
+        from tests._report_template import write_report_template
+        from odt_reports import _tag
+        from tools.rcd.document import FOOTER_TITLE
+
+        base = write_report_template(self.folder / "base.odt")
+        template = self.folder / "pie-mayusculas.odt"
+        with ZipFile(base) as source, ZipFile(template, "w") as archive:
+            for entry in source.infolist():
+                data = source.read(entry.filename)
+                if entry.filename == "styles.xml":
+                    styles = ElementTree.fromstring(data)
+                    footer = next(styles.iter(_tag("style:footer")))
+                    footer.clear()
+                    ElementTree.SubElement(footer, _tag("text:p"), {
+                        _tag("text:style-name"): "Standard",
+                    }).text = "{{CAPITULO}} — {{NO_PAGINA}}"
+                    data = ElementTree.tostring(styles, encoding="utf-8", xml_declaration=True)
+                archive.writestr(entry, data)
+        settings = ReportSettings(template_path=str(template))
+        for output_format in ("pdf", "odt"):
+            target = self.folder / f"residuos.{output_format}"
+            write_report(example_state(), "Proyecto RCD", settings, target)
+            if output_format == "pdf":
+                for number, page in enumerate(PdfReader(target).pages, 1):
+                    text = " ".join(page.extract_text().split())
+                    self.assertEqual(text.count(f"{FOOTER_TITLE} — {number}"), 1)
+                    self.assertNotIn("{{", text)
+            else:
+                with ZipFile(target) as archive:
+                    styles = ElementTree.fromstring(archive.read("styles.xml"))
+                footer = next(styles.iter(_tag("style:footer")))
+                self.assertEqual("".join(footer.itertext()), f"{FOOTER_TITLE} — 1")
+                self.assertEqual(len(footer.findall(f".//{_tag('text:page-number')}")), 1)
+
     def test_pdf_and_odt_contain_budget_rows_and_configured_template(self):
         from io import BytesIO
         from PIL import Image

@@ -29,6 +29,44 @@ from tools.quality_assurance.pricing import estimate_empty_price, price_candidat
 class QualityAssuranceTests(unittest.TestCase):
     """Comprueba límites de frecuencia y el ciclo real de revisión."""
 
+    def test_uppercase_footer_fields_are_not_duplicated(self):
+        """Respeta los marcadores de la plantilla del plan de calidad."""
+        from tests._report_template import write_report_template
+        from budget_reports import ReportSettings
+        from tools.quality_assurance.document import FOOTER, _write_odt, _write_pdf
+
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            base = write_report_template(root / "base.odt")
+            template = root / "plantilla.odt"
+            with ZipFile(base) as source, ZipFile(template, "w") as archive:
+                for entry in source.infolist():
+                    data = source.read(entry.filename)
+                    if entry.filename == "styles.xml":
+                        styles = ET.fromstring(data)
+                        footer = next(styles.iter(_tag("style:footer")))
+                        footer.clear()
+                        ET.SubElement(footer, _tag("text:p"), {
+                            _tag("text:style-name"): "Standard",
+                        }).text = "{{CAPITULO}} — {{NO_PAGINA}}"
+                        data = ET.tostring(styles, encoding="utf-8", xml_declaration=True)
+                    archive.writestr(entry, data)
+            settings = ReportSettings(template_path=str(template))
+            for output_format, writer in (("pdf", _write_pdf), ("odt", _write_odt)):
+                target = root / f"calidad.{output_format}"
+                writer(target, "Proyecto", settings, [(1, "Objeto"), (0, "Texto de prueba")], {})
+                if output_format == "pdf":
+                    for number, page in enumerate(PdfReader(target).pages, 1):
+                        text = " ".join(page.extract_text().split())
+                        self.assertEqual(text.count(f"{FOOTER} — {number}"), 1)
+                        self.assertNotIn("{{", text)
+                else:
+                    with ZipFile(target) as archive:
+                        styles = ET.fromstring(archive.read("styles.xml"))
+                    footer = next(styles.iter(_tag("style:footer")))
+                    self.assertEqual("".join(footer.itertext()), f"{FOOTER} — 1")
+                    self.assertEqual(len(footer.findall(f".//{_tag('text:page-number')}")), 1)
+
     def test_control_details_preserve_custom_text_and_do_not_invent_fields(self):
         """Conserva el detalle propio y no asigna fichas a nombres modificados."""
         from tools._library_editor import read_markdown

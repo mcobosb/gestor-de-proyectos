@@ -17,6 +17,7 @@ from tools._library_markdown import document_markdown, text_blocks
 from tools._shared.normative_links import append_odt_links, link_odt_tree, normative_runs
 from tools.document_structure.catalog import RCD_NUMBER
 from document_styles import ROLES, odt_typography
+from report_layout import FOOTER_CHAPTER_FIELD as FOOTER_CHAPTER, FOOTER_PAGE_FIELD
 from tools._shared.document_layout import (
     add_odt_blue_table_cells, add_odt_blue_table_headers, add_odt_list_style,
     add_odt_narrative_styles,
@@ -35,7 +36,6 @@ if TYPE_CHECKING:
 
 TITLE = "ESTUDIO DE GESTIÓN DE RESIDUOS DE CONSTRUCCIÓN Y DEMOLICIÓN"
 FOOTER_TITLE = f"ANEJO Nº {int(RCD_NUMBER)}. ESTUDIO DE GESTIÓN DE RCDs"
-FOOTER_CHAPTER = re.compile(r"\{\{cap[ií]tulo\}\}")
 DESCRIPTION_HEADING = "1.2. DESCRIPCIÓN DE LA ACTUACIÓN"
 DESCRIPTION_MARKER = "{{descripcion_actuacion}}"
 COMPACT_TABLE_WIDTH = 0.80
@@ -691,7 +691,7 @@ def _write_pdf(blocks: list[StudyBlock], title: str, settings: ReportSettings, t
         cell["text"] for table in layout.template_tables["footer"] for row in table["rows"] for cell in row
     )])
     missing = [] if FOOTER_CHAPTER.search(footer_text) else ["{{capitulo}}"]
-    if not re.search(r"\{no_p[aá]gina\}", footer_text):
+    if not FOOTER_PAGE_FIELD.search(footer_text):
         missing.append("{{no_pagina}}")
     if missing:
         layout.template_footer = "\n".join(filter(None, (layout.template_footer, " — ".join(missing))))

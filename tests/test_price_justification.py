@@ -654,6 +654,44 @@ class PriceDocumentTests(unittest.TestCase):
                 self.assertNotIn(b"Autor de prueba", content)
         application.processEvents()
 
+    def test_uppercase_footer_fields_are_not_duplicated(self):
+        """Reconoce ambos campos del pie en mayúsculas sin añadirlos de nuevo."""
+        from tests._report_template import write_report_template
+        from odt_reports import _tag
+        from pypdf import PdfReader
+
+        base = write_report_template(self.folder / "base.odt")
+        template = self.folder / "pie-mayusculas.odt"
+        with ZipFile(base) as source, ZipFile(template, "w") as archive:
+            for entry in source.infolist():
+                data = source.read(entry.filename)
+                if entry.filename == "styles.xml":
+                    root = ET.fromstring(data)
+                    footer = next(root.iter(_tag("style:footer")))
+                    footer.clear()
+                    paragraph = ET.SubElement(footer, _tag("text:p"), {
+                        _tag("text:style-name"): "Standard",
+                    })
+                    paragraph.text = "{{CAPITULO}} — {{NO_PAGINA}}"
+                    data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                archive.writestr(entry, data)
+        self.app.report_settings.template_path = str(template)
+        title = "ANEJO Nº 15. JUSTIFICACIÓN DE PRECIOS"
+        for output_format in ("pdf", "odt"):
+            target = self.folder / f"pie.{output_format}"
+            write_document(self.app, target, {})
+            if output_format == "pdf":
+                for number, page in enumerate(PdfReader(target).pages, 1):
+                    text = " ".join(page.extract_text().split())
+                    self.assertEqual(text.count(f"{title} — {number}"), 1)
+                    self.assertNotIn("{{", text)
+            else:
+                with ZipFile(target) as archive:
+                    styles = ET.fromstring(archive.read("styles.xml"))
+                footer = next(styles.iter(_tag("style:footer")))
+                self.assertEqual("".join(footer.itertext()), f"{title} — 1")
+                self.assertEqual(len(footer.findall(f".//{_tag('text:page-number')}")), 1)
+
     def test_single_pdf_and_odt_include_editable_listings_and_one_signature(self):
         """Genera ambos formatos reales, con las cinco secciones y sin alterar el presupuesto."""
         from pypdf import PdfReader

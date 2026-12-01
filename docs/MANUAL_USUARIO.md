@@ -147,7 +147,8 @@ con las carpetas **DOC01 - MEMORIA Y ANEJOS**, **DOC02 - PLANOS**,
 crea la carpeta **PLANOS** para los archivos asociados y la carpeta **PRESUPUESTO**
 para archivos adicionales. El maestro muestra la primera página de cada PDF
 enlazado; al modificar el PDF de **DOC02 - PLANOS**, actualiza los vínculos en
-LibreOffice para reflejar los cambios. Los informes ODT permanecen en **DOC04 - PRESUPUESTO**.
+LibreOffice para reflejar los cambios. Los informes ODT permanecen en **DOC04 - PRESUPUESTO**;
+si los sustituyes por informes generados, actualiza también los vínculos del maestro.
 El check de **DOCUMENTO N.º 3** crea el ODT base del pliego sin capítulos en el
 árbol; la herramienta de PPTP puede completarlo y sobrescribirlo después. El
 check de **DOCUMENTO N.º 4** marca todos sus informes, cuyos checks también
@@ -524,6 +525,11 @@ Abre **Archivo → Configuración…** y completa:
   por cada informe. Esta opción no afecta a exportaciones Excel, CSV ni al
   diagrama de Gantt.
 
+En el pie de la plantilla, `{{capitulo}}` o `{{capítulo}}` se sustituye por el
+nombre del informe o de su sección, y `{{no_pagina}}` o `{no_pagina}` por el
+número de página. Se admiten mayúsculas y la variante `página` con tilde; en ODT
+el número es un campo automático.
+
 Las líneas horizontales definidas como bordes de párrafo en la cabecera o el
 pie de la plantilla también se incluyen en los informes PDF y ODT, conservando
 su grosor, color y trazo (continuo, discontinuo, punteado o doble).
@@ -677,8 +683,12 @@ En el menú **Informes** de la ventana principal están:
 | Descompuestos | Recursos y rendimientos de cada partida |
 | Materiales | Materiales utilizados, cantidades acumuladas e importes |
 | Precios Auxiliares | Descomposición de auxiliares empleados |
-| Presupuesto mediciones | Partidas, líneas de medición e importes |
+| Presupuesto mediciones | Partidas, líneas de medición e importes; título «PRESUPUESTO Y MEDICIONES» |
 | Presupuesto resumen | Capítulos, PEM, GG, BI, IVA y presupuesto de licitación |
+
+El informe **Presupuesto mediciones** omite los antiguos avisos automáticos de
+revisión de partidas de Seguridad y Salud, sin modificar las descripciones
+guardadas ni las redactadas por el técnico.
 
 Selecciona el tipo de informe, el formato ODT o PDF y su destino. Al terminar,
 el programa intenta abrirlo con la aplicación asociada. Si no puede abrirlo,

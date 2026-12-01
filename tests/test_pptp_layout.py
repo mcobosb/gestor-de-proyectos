@@ -309,6 +309,17 @@ class PptpLayoutTests(unittest.TestCase):
         self.assertEqual("".join(result.itertext()), f"{TITLE} / 1")
         self.assertIsNotNone(result.find(f".//{{{TEXT}}}page-number"))
 
+    def test_footer_fields_are_case_insensitive_when_fragmented(self):
+        """Reconoce mayúsculas y tildes aunque el marcador esté dividido."""
+        footer = ET.fromstring(
+            f'<s:footer xmlns:s="{STYLE}" xmlns:t="{TEXT}"><t:p>'
+            '<t:span>{{CAPÍ</t:span><t:span>TULO}} - {{NO_</t:span>'
+            '<t:span>PÁGINA}}</t:span></t:p></s:footer>',
+        )
+        result = replace_footer_fields(footer, TITLE)
+        self.assertEqual("".join(result.itertext()), f"{TITLE} - 1")
+        self.assertIsNotNone(result.find(f".//{{{TEXT}}}page-number"))
+
     def test_configured_template_fields_replace_fragmented_markers(self):
         """Los marcadores configurables se sustituyen sin perder sus estilos."""
         section = ET.fromstring(

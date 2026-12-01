@@ -34,6 +34,11 @@ CERTIFICATION_SUMMARY_RATIOS = (65, 295, 75, COLUMN_REFERENCE_WIDTH - 435)
 DEVIATION_COLUMN_RATIOS = (35, 40, 100, 60, 60, 60, 98)
 DEVIATION_HEADERS = ("CAPÍTULO", "CÓDIGO", "RESUMEN", "PLAN", "CERTIFICADO", "DESVIACIÓN", "JUSTIFICACIÓN")
 MEASUREMENT_COLUMN_RATIOS = (3.8, 1, 1.1, 1.1, 1, 0.7, 1.2, 0.5)
+FOOTER_CHAPTER_FIELD = re.compile(r"\{\{cap[ií]tulo\}\}", re.IGNORECASE)
+FOOTER_PAGE_FIELD = re.compile(r"\{\{no_p[aá]gina\}\}|\{no_p[aá]gina\}", re.IGNORECASE)
+_FOOTER_FIELDS = re.compile(
+    rf"{FOOTER_CHAPTER_FIELD.pattern}|{FOOTER_PAGE_FIELD.pattern}", re.IGNORECASE,
+)
 
 
 def _report_template_path(template_path: str) -> Path | None:
@@ -1008,7 +1013,6 @@ def _uppercase_footer_text(value: str) -> str:
 def replace_footer_fields(section, title: str):
     """Sustituye campos especiales del pie incluso fragmentados entre spans."""
     from copy import deepcopy
-    import re
     from xml.etree import ElementTree as ET
 
     section = deepcopy(section)
@@ -1027,9 +1031,7 @@ def replace_footer_fields(section, title: str):
 
         collect(paragraph)
         source = "".join(value for _, _, value in slots)
-        matches = list(re.finditer(
-            r"\{\{cap[ií]tulo\}\}|\{\{no_p[aá]gina\}\}|\{no_p[aá]gina\}", source,
-        ))
+        matches = list(_FOOTER_FIELDS.finditer(source))
         for match in reversed(matches):
             offset = 0
             start_slot = None
@@ -1047,7 +1049,7 @@ def replace_footer_fields(section, title: str):
                 continue
             element, attribute, index = start_slot
             current = getattr(element, attribute) or ""
-            if match.group() in {"{{capitulo}}", "{{capítulo}}"}:
+            if FOOTER_CHAPTER_FIELD.fullmatch(match.group()):
                 setattr(element, attribute, current[:index] + title + current[index:])
             else:
                 number = ET.Element(f"{{{text_ns}}}page-number", {
@@ -1147,6 +1149,7 @@ class ReportLayout:
             "{{titulo}}": template_title,
         }
         self.footer_page = None
+        self.footer_page_title = ""
         (
             image_data, self.template_image_path, self.logo_width, self.logo_height,
             self.template_footer,
@@ -1546,7 +1549,10 @@ class ReportLayout:
         ), default=0)
         return PAGE_MARGIN + max(22, height + 12, table_height + height + 12)
 
-    def header(self, canvas, document, title, project_title, *, footer="", column_headers=(), ratios=()):
+    def header(
+        self, canvas, document, title, project_title, *, footer="", column_headers=(), ratios=(),
+        display_title=None,
+    ):
         """Dibuja el logo institucional, títulos, columnas y pie numerado de una página."""
         from reportlab.lib.utils import ImageReader
 
@@ -1592,7 +1598,7 @@ class ReportLayout:
             )
         project_y = heading_y
         if self.repeat_titles:
-            heading = self.text(title, self.title_style)
+            heading = self.text(title if display_title is None else display_title, self.title_style)
             _, height = heading.wrap(self.content_width, 100)
             heading.drawOn(canvas, LEFT_MARGIN, heading_y - height)
             project = self.text(project_title, self.project_style)
@@ -1611,7 +1617,8 @@ class ReportLayout:
         footer_style = ParagraphStyle(
             "report-footer", parent=self.normal, fontSize=6, leading=7, alignment=1,
         )
-        self.footer_page = document.page if self.footer_title else None
+        self.footer_page = document.page
+        self.footer_page_title = title
         footer_block = self.text(self._footer_value(self.template_footer), footer_style)
         _, footer_height = footer_block.wrap(self.content_width - 20, 1000)
         footer_block.drawOn(canvas, LEFT_MARGIN, PAGE_MARGIN)
@@ -1645,7 +1652,13 @@ class ReportLayout:
                 width=graphic["width"], height=graphic["height"],
                 preserveAspectRatio=False, mask="auto",
             )
-        if not self.footer_title:
+        has_page_marker = self.template_footer_section is not None and any(
+            FOOTER_PAGE_FIELD.search("".join(paragraph.itertext()))
+            for paragraph in self.template_footer_section.iter(
+                "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}p"
+            )
+        )
+        if not self.footer_title and not has_page_marker:
             number_style, underline = pdf_typography(footer_style, self.text_styles, "footer")
             page_number = str(document.page)
             right = self.page_width - RIGHT_MARGIN
@@ -1657,6 +1670,7 @@ class ReportLayout:
                 canvas.setLineWidth(number_style.fontSize / 20)
                 canvas.line(right - width, baseline - 1, right, baseline - 1)
         self.footer_page = None
+        self.footer_page_title = ""
         for section, borders in self.template_borders.items():
             for edge, border in borders.items():
                 parts = border.split()
@@ -1689,19 +1703,14 @@ class ReportLayout:
         canvas.restoreState()
 
     def _footer_value(self, value: str) -> str:
-        """Resuelve los campos del pie solo en documentos que lo solicitan."""
+        """Resuelve el título y el número de página del pie de plantilla."""
         value = self._template_value(value)
-        if not self.footer_title:
-            return _uppercase_footer_text(value)
-        value = value.replace("{{capitulo}}", self.footer_title).replace(
-            "{{capítulo}}", self.footer_title,
-        ).replace(
-            "{{no_pagina}}", str(self.footer_page or 1),
-        ).replace(
-            "{{no_página}}", str(self.footer_page or 1),
-        ).replace(
-            "{no_pagina}", str(self.footer_page or 1),
-        ).replace("{no_página}", str(self.footer_page or 1))
+        value = _FOOTER_FIELDS.sub(
+            lambda match: (self.footer_title or self.footer_page_title)
+            if FOOTER_CHAPTER_FIELD.fullmatch(match.group())
+            else str(self.footer_page or 1),
+            value,
+        )
         return _uppercase_footer_text(value)
 
     def _template_value(self, value: str) -> str:

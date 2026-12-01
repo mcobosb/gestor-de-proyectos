@@ -5,10 +5,9 @@ from dataclasses import dataclass
 import re
 
 from municipalities import municipality_search_key
-from tools._shared.budget_sources import matches_tool_chapter
+from tools._shared.budget_sources import SAFETY_BUDGET_SOURCE, matches_tool_chapter
 
 
-SAFETY_BUDGET_SOURCE = "SS:"
 _DEFAULT_EXCLUDED = re.compile(
     r"\br\.?\s*c\.?\s*ds?\b|\bresiduos?\s+de\s+(?:la\s+)?construccion\b|"
     r"\b(?:gestion|tratamiento)\b.*\bresiduos?\b|\bcontrol\s+(?:de\s+)?calidad\b",

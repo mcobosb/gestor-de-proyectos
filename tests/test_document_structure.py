@@ -22,8 +22,8 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 from budget_core import ProjectItem
 from budget_qt_window import BudgetMainWindow
 from budget_qt_settings import SettingsDialog
-from budget_reports import ReportSettings
-from odt_reports import _new_report, _tag
+from budget_reports import REPORT_NAMES, ReportSettings
+from odt_reports import _new_report, _tag, write_report_odt
 from tools.document_structure.catalog import (
     DOCUMENTATION_PROCEDURE_FIELDS, TEMPLATES, template_paths,
 )
@@ -34,7 +34,7 @@ from tools.document_structure.generation import (
     suggested_document_directory, suggested_tool_annex_path,
     _validate_saved_selection, _write_catalog_document, _write_memory_document,
 )
-from tools.document_structure.office import write_project_master
+from tools.document_structure.office import _master_link, write_project_master
 from tools.document_structure.qt_window import FILE_ROLE, DocumentStructureWindow
 from qt_localization import get_document_save_path
 from project_standards import document_control_text
@@ -52,6 +52,179 @@ def _write_test_pdf(path: Path) -> None:
 
 class DocumentStructureTests(unittest.TestCase):
     """Comprueba la generación de documentos técnicos y del maestro ODM."""
+
+    def test_updated_budget_reports_keep_master_headers_and_footers(self) -> None:
+        """Los informes vinculados conservan la página maestra al actualizar sus capítulos."""
+        from pypdf import PdfReader
+        from report_layout import ReportLayout
+
+        soffice = shutil.which("soffice") or str(
+            Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+            / "LibreOffice" / "program" / "soffice.exe"
+        )
+        uno_python = Path(soffice).with_name("python.exe" if os.name == "nt" else "python")
+        if not Path(soffice).is_file() or not uno_python.is_file():
+            self.skipTest("LibreOffice y su Python UNO son necesarios para actualizar vínculos")
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            template = root / "master-template.odt"
+            original_template = root / "original-template.odt"
+            report_template = root / "report-template.odt"
+            _new_report("CABECERA MAESTRA", "Proyecto", ReportSettings()).write(original_template)
+            with ZipFile(original_template) as original, ZipFile(template, "w") as rewritten:
+                for entry in original.infolist():
+                    data = original.read(entry.filename)
+                    if entry.filename == "styles.xml":
+                        styles = ET.fromstring(data)
+                        named = styles.find(_tag("office:styles"))
+                        for style in list(named):
+                            if style.get(_tag("style:name")) in {"TableHeader", "TableHeaderRight"}:
+                                named.remove(style)
+                        data = ET.tostring(styles, encoding="utf-8")
+                    rewritten.writestr(entry, data)
+            report_source = _new_report("CABECERA INFORME", "Proyecto", ReportSettings())
+            report_source.footer = "{{CAPITULO}} -"
+            report_source.write(report_template)
+            settings = ReportSettings(template_path=str(report_template))
+            app = SimpleNamespace(
+                report_settings=settings, budget_dataset=None, reference_bases=[],
+                chapter_order=["01#", "02#"],
+                _project_title=lambda: "Proyecto",
+                _chapter_title=lambda code: f"CAPITULOMARCA{code[:2]}",
+                _report_components=lambda item: [],
+                _component_dataset=lambda item: None,
+                _budget_concept_type=lambda item, code=None: "3",
+            )
+            folder = root / DOCUMENT_FOLDERS[3]
+            folder.mkdir()
+            reports = [REPORT_NAMES[index] for index in (0, 2, 5, 6, 1, 3, 4)]
+            links = [Path(folder.name) / f"informe-{index}.odt" for index in range(len(reports))]
+            entries = [
+                {"text": report.upper(), "style": "P20", "href": _master_link(path)}
+                for report, path in zip(reports, links)
+            ]
+            for path in links:
+                placeholder = _new_report("Contenido anterior", "Proyecto", settings)
+                placeholder.paragraph("CONTENIDO ANTERIOR")
+                placeholder.write(root / path)
+            master = root / "maestro.odm"
+            write_project_master(
+                template, master, fields={}, index_entries=entries, traceability=[],
+                links=links, folder=root,
+            )
+            with ZipFile(master) as archive:
+                styles = ET.fromstring(archive.read("styles.xml"))
+                named = {
+                    style.get(_tag("style:name")): style
+                    for style in styles.findall(f"{_tag('office:styles')}/{_tag('style:style')}")
+                }
+                for name in ("TableHeader", "TableHeaderRight"):
+                    properties = named[name].find(_tag("style:text-properties"))
+                    self.assertEqual(properties.get(_tag("fo:font-family")), "Arial Narrow")
+            for index, (report, path) in enumerate(zip(reports, links)):
+                app.budget_items = [
+                    ProjectItem(
+                        f"U{index}{chapter}{number:02}", f"0{chapter}#", "ud",
+                        f"PARTIDA{index}{chapter}{number:02}", 1, 10,
+                    )
+                    for chapter in (1, 2)
+                    for number in range(25 if index == 0 else 1)
+                ]
+                write_report_odt(app, report, root / path)
+            subprocess.run(
+                [soffice, f"-env:UserInstallation={(root / 'standalone-profile').as_uri()}",
+                 "--headless", "--convert-to", "pdf", "--outdir", str(root),
+                 str(root / links[0])],
+                check=True, capture_output=True, timeout=90,
+            )
+            standalone_pages = [
+                " ".join((page.extract_text() or "").split())
+                for page in PdfReader(root / "informe-0.pdf").pages
+                if "PARTIDA0" in (page.extract_text() or "")
+            ]
+            self.assertGreaterEqual(len(standalone_pages), 3)
+            for page in standalone_pages:
+                self.assertIn("CABECERA INFORME", page)
+                self.assertRegex(page, r"MEDICIONES - \d+")
+            subprocess.run(
+                [str(uno_python), str(Path(__file__).with_name("_libreoffice_budget_master_check.py")),
+                 str(master), *(str(root / path) for path in links)],
+                check=True, capture_output=True, timeout=120,
+            )
+            for phase in (1, 2):
+                pdf_pages = PdfReader(root / f"budget-master-{phase}.pdf").pages
+                pages = [
+                    " ".join((page.extract_text() or "").split())
+                    for page in pdf_pages
+                ]
+                for index in (0, 1, 2):
+                    matching = [page for page in pages if f"PARTIDA{index}" in page]
+                    self.assertGreaterEqual(len(matching), 3 if index == 0 else 2)
+                    for page in matching:
+                        self.assertIn("CABECERA MAESTRA", page)
+                        self.assertIn(
+                            f"DOCUMENTO Nº 4 - PRESUPUESTO - {reports[index].upper()}", page,
+                        )
+                summary = next(page for page in pages if "CAPITULOMARCA01" in page
+                               and "PRESUPUESTO RESUMEN" in page)
+                self.assertIn("CABECERA MAESTRA", summary)
+                self.assertIn("DOCUMENTO Nº 4 - PRESUPUESTO - PRESUPUESTO RESUMEN", summary)
+                for index, note in (
+                    (5, "PARTIDA5"),
+                    (6, "No hay precios auxiliares en las descomposiciones del proyecto."),
+                ):
+                    matching = [page for page in pages if note in page]
+                    self.assertTrue(matching, (note, pages))
+                    page = matching[0]
+                    self.assertIn("CABECERA MAESTRA", page)
+                    self.assertIn(
+                        f"DOCUMENTO Nº 4 - PRESUPUESTO - {reports[index].upper()}", page,
+                    )
+                prices = [page for page in pages if "PARTIDA4" in page]
+                self.assertGreaterEqual(len(prices), 4)
+                for page in prices:
+                    self.assertIn("CABECERA INFORME", page)
+                    self.assertRegex(page, r"CUADRO DE PRECIOS [12] - \d+")
+                if ReportLayout().bold_font == "ReportNarrowBold":
+                    for pdf_page, page in zip(pdf_pages, pages):
+                        if "PARTIDA4" not in page and "PARTIDA2" not in page and page != summary:
+                            continue
+                        fonts = {}
+                        def collect(text, _cm, _tm, font, _size):
+                            """Recoge las fuentes visibles de los rótulos económicos."""
+                            if text.strip() in {"RESUMEN", "CANTIDAD", "PRECIO", "CAPÍTULO", "IMPORTE"} and font:
+                                fonts[text.strip()] = str(font.get("/BaseFont", ""))
+                        pdf_page.extract_text(visitor_text=collect)
+                        labels = (
+                            {"RESUMEN", "PRECIO"} if "PARTIDA4" in page else
+                            {"CAPÍTULO", "IMPORTE"} if page == summary else {"CANTIDAD", "PRECIO"}
+                        )
+                        for label in labels:
+                            self.assertIn("ArialNarrow", fonts.get(label, ""), (label, fonts))
+
+    def test_master_preserves_configured_budget_table_header_font(self) -> None:
+        """Respeta la tipografía de tabla elegida en el proyecto al vincular presupuesto."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = Path(DOCUMENT_FOLDERS[3]) / "presupuesto.odt"
+            (root / path.parent).mkdir()
+            settings = ReportSettings(text_styles={"table_header": {"font": "Courier New"}})
+            _new_report("Presupuesto", "Proyecto", settings).write(root / path)
+            master = root / "maestro.odm"
+            write_project_master(
+                None, master, fields={}, index_entries=[], traceability=[],
+                links=[path], folder=root, text_styles=settings.text_styles,
+            )
+            with ZipFile(master) as archive:
+                styles = ET.fromstring(archive.read("styles.xml"))
+            for name in ("TableHeader", "TableHeaderRight"):
+                style = next(style for style in styles.iter(_tag("style:style"))
+                             if style.get(_tag("style:name")) == name)
+                self.assertEqual(
+                    style.find(_tag("style:text-properties")).get(_tag("fo:font-family")),
+                    "Courier New",
+                )
 
     def test_associated_pdf_and_initial_preview_are_linked_in_master(self) -> None:
         """El maestro muestra y enlaza el PDF asociado desde la primera apertura."""

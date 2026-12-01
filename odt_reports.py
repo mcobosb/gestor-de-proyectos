@@ -13,6 +13,7 @@ from zipfile import ZIP_STORED, ZIP_DEFLATED, ZipFile
 from tools._shared.document_layout import (
     TABLE_ALTERNATE_BACKGROUND, TABLE_HEADER_BACKGROUND, is_measurement_header, table_labels,
 )
+from tools._shared.budget_sources import budget_item_description
 from document_styles import style_odt_paragraphs, style_odt_tree
 
 from budget_reports import (
@@ -327,7 +328,8 @@ class _OdtReport:
             _tag("style:name"): name,
             _tag("style:family"): "table",
         })
-        if self.pending_page_break or not len(self.body):
+        # Let linked reports inherit the master document's current page style.
+        if self.current_page != "Standard" and (self.pending_page_break or not len(self.body)):
             table_style.set(_tag("style:master-page-name"), self.current_page)
         width_points = CONTENT_WIDTH * width_fraction
         properties = {
@@ -565,7 +567,7 @@ class _OdtReport:
         for level, size in ((1, "16pt"), (2, "12pt"), (3, "10pt"),
                             (4, "10pt"), (5, "10pt"), (6, "10pt")):
             self._paragraph_style(styles, f"Heading{level}", size=size, bold=True, before="0.12in")
-        self._paragraph_style(styles, "TableHeader", size="8pt", bold=True)
+        self._paragraph_style(styles, "TableHeader", size="8pt", bold=True, font="Arial Narrow")
         if self.layout:
             self._pdf_styles(styles)
         measurement_header = ET.SubElement(styles, _tag("style:style"), {
@@ -593,6 +595,10 @@ class _OdtReport:
             ET.SubElement(style, _tag("style:paragraph-properties"), {
                 _tag("fo:text-align"): "end",
             })
+            if name == "TableHeader":
+                ET.SubElement(style, _tag("style:text-properties"), {
+                    _tag("fo:font-family"): "Arial Narrow",
+                })
         for name in ("TableHeader", "TableHeaderRight", "MeasurementTableHeader",
                      "MeasurementTableHeaderRight", "ChapterTitle", "ChapterTitleRight"):
             style = ET.SubElement(styles, _tag("style:style"), {
@@ -825,8 +831,8 @@ class _OdtReport:
         if self.template_footer is not None:
             template_fields = self.layout.template_fields if self.layout is not None else {}
             footer = replace_template_fields(self.template_footer, template_fields)
-            if self.layout is not None and self.layout.footer_title:
-                footer = replace_footer_fields(footer, self.layout.footer_title)
+            footer_title = self.layout.footer_title if self.layout is not None else ""
+            footer = replace_footer_fields(footer, footer_title or title)
             uppercase_footer(footer)
             master_page.append(footer)
         elif self.footer:
@@ -847,7 +853,10 @@ class _OdtReport:
                         section, styles, self.layout.text_styles, _tag,
                         lambda element, role=role: role if (
                             role == "footer" or element.get(_tag("text:style-name"), "")
-                            not in {"ReportTitle", "ProjectTitle"}
+                            not in {
+                                "ReportTitle", "ProjectTitle", "TableHeader", "TableHeaderRight",
+                                "MeasurementTableHeader", "MeasurementTableHeaderRight",
+                            }
                         ) else "",
                     )
 
@@ -865,7 +874,7 @@ class _OdtReport:
             styles.append(style)
 
     @staticmethod
-    def _paragraph_style(parent, name, *, size="9pt", bold=False, before=None, after=None):
+    def _paragraph_style(parent, name, *, size="9pt", bold=False, before=None, after=None, font=""):
         """Define un estilo de párrafo con tipografía y espaciado opcionales."""
         style = ET.SubElement(parent, _tag("style:style"), {
             _tag("style:name"): name,
@@ -879,6 +888,8 @@ class _OdtReport:
                 properties[_tag("fo:margin-bottom")] = after
             ET.SubElement(style, _tag("style:paragraph-properties"), properties)
         text_properties = {_tag("fo:font-size"): size}
+        if font:
+            text_properties[_tag("fo:font-family")] = font
         if bold:
             text_properties[_tag("fo:font-weight")] = "bold"
         ET.SubElement(style, _tag("style:text-properties"), text_properties)
@@ -1168,8 +1179,11 @@ def append_report_odt(app, report: str, document, *, embedded: bool = False) -> 
                         right_columns=(3,) if shown_amount is not None else (),
                         keep_next=True,
                     )
-                    if item.text:
-                        document.paragraph(item.text, style="ItemDescription")
+                    description = (
+                        budget_item_description(item) if report == "Presupuesto mediciones" else item.text
+                    )
+                    if description:
+                        document.paragraph(description, style="ItemDescription")
                     if section == 1:
                         document.paragraph(amount_in_words(
                             item.unit_price, settings.currency, settings.custom_currency
@@ -1269,11 +1283,15 @@ def append_report_odt(app, report: str, document, *, embedded: bool = False) -> 
 
 def write_report_odt(app, report: str, target: Path) -> None:
     """Genera un informe independiente con el mismo contenido y formato previos."""
-    from budget_reports import REPORT_TITLES
+    from budget_reports import REPORT_DISPLAY_TITLES, REPORT_TITLES
 
     if report not in REPORT_NAMES:
         raise ValueError(f"Tipo de informe desconocido: {report}")
-    document = _new_report(REPORT_TITLES[report], app._project_title(), app.report_settings)
+    document = _new_report(
+        REPORT_DISPLAY_TITLES.get(report, REPORT_TITLES[report]),
+        app._project_title(), app.report_settings,
+        footer_title=REPORT_TITLES[report] if report in REPORT_DISPLAY_TITLES else "",
+    )
     append_report_odt(app, report, document)
     document.write(target)
 

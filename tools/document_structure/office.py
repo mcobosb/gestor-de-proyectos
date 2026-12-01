@@ -38,11 +38,12 @@ def _master_link(path: Path) -> str:
 
 
 def _merge_index_source_styles(styles, links: list[Path], folder: Path) -> None:
-    """Conserva los estilos nombrados que delimitan cada índice vinculado."""
+    """Conserva los estilos de índices y cabeceras económicas de los vínculos."""
     named = styles.find(_tag("office:styles"))
     if named is None:
         raise ValueError("El maestro no contiene estilos de documento.")
     known = {style.get(_tag("style:name")) for style in named}
+    budget_headers_merged = False
     for path in links:
         with ZipFile(folder / path) as document:
             content = ET.fromstring(document.read("content.xml"))
@@ -51,6 +52,18 @@ def _merge_index_source_styles(styles, links: list[Path], folder: Path) -> None:
             style.get(_tag("style:name")): style
             for style in source.findall(f"{_tag('office:styles')}/{_tag('style:style')}")
         }
+        header_names = ("TableHeader", "TableHeaderRight")
+        if (
+            not budget_headers_merged and path.parts[0].startswith("DOC04")
+            and all(name in declared for name in header_names)
+        ):
+            for name in header_names:
+                for existing in list(named):
+                    if existing.get(_tag("style:name")) == name:
+                        named.remove(existing)
+                named.append(deepcopy(declared[name]))
+                known.add(name)
+            budget_headers_merged = True
         pending = [
             node.get(_tag("text:style-name"))
             for node in content.iter(_tag("text:index-source-style"))

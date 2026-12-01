@@ -16,6 +16,7 @@ from zipfile import BadZipFile, ZipFile
 
 from budget_reports import budget_totals, money, report_output_format
 from cpv_catalog import resolve_cpv_codes
+from tools._shared.budget_sources import budget_item_description
 from .care_centers import format_centers, format_sicess_centers, restore_centers, restore_sicess_centers
 from .chapter_selection import SAFETY_BUDGET_SOURCE, safety_budget_chapters, study_chapters, study_items
 from .external_conditions import APPLICABILITY, EXTERNAL_CONDITIONS, restore_external_conditions
@@ -99,10 +100,6 @@ _MEASUREMENT_HEADERS = (
     "CÓDIGO", "UD", "RESUMEN / COMENTARIO", "UDS", "LONGITUD", "ANCHURA", "ALTURA", "K", "PARCIAL",
 )
 _BUDGET_HEADERS = ("CÓDIGO", "UD", "RESUMEN", "CANTIDAD", "PRECIO", "IMPORTE")
-_LEGACY_SAFETY_DESCRIPTIONS = {
-    "Unidad vinculada a partidas del presupuesto; cantidad mínima propuesta. Revisar por técnico competente.",
-    "Partida propuesta por la matriz de Seguridad y Salud. Revisar por técnico competente.",
-}
 _LEGACY_PPE_DISCLAIMER = (
     " La relación siguiente es orientativa y no sustituye la selección específica para el proyecto."
 )
@@ -647,9 +644,7 @@ def _add_safety_budget_documents(blocks: list[_Block], items: list[ProjectItem],
             add_row((code, "", app._chapter_title(chapter)), chapter=True)
             for item in chapter_items:
                 generated = item.source.startswith(SAFETY_BUDGET_SOURCE)
-                description = item.text
-                if generated and description in _LEGACY_SAFETY_DESCRIPTIONS:
-                    description = ""
+                description = budget_item_description(item)
                 if measurements:
                     add_row((item.code, item.unit, item.summary), bold=True)
                 else:

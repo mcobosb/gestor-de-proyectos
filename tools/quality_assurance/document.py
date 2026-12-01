@@ -10,6 +10,7 @@ from budget_core import currency_label, fmt_number
 from budget_reports import report_output_format
 from collaborative_storage import shared_library_path
 from document_styles import ROLES
+from report_layout import FOOTER_CHAPTER_FIELD as CHAPTER_FIELD, FOOTER_PAGE_FIELD
 from tools._library_editor import read_markdown
 from tools._library_markdown import document_markdown, informational_ranges, text_blocks
 from tools._shared.normative_links import link_odt_tree, normative_runs
@@ -34,7 +35,6 @@ DOCUMENTS = (
 )
 TITLE = f"ANEJO Nº {int(QUALITY_ASSURANCE_NUMBER)}: PLAN DE ASEGURAMIENTO Y CONTROL DE LA CALIDAD"
 FOOTER = f"ANEJO Nº {int(QUALITY_ASSURANCE_NUMBER)}. ASEGURAMIENTO Y CONTROL DE LA CALIDAD"
-CHAPTER_FIELD = re.compile(r"\{\{cap[ií]tulo\}\}")
 RELATED_TESTS = {
     "concrete": ("ENS-01", "ENS-03"), "asphalt": ("ENS-14",), "paint": ("ENS-20",),
     "PAC-16": ("ENS-01", "ENS-02"), "PAC-17": ("ENS-03",), "PAC-18": ("ENS-04",),
@@ -453,7 +453,7 @@ def _write_pdf(target, project, settings, blocks, data) -> None:
         cell["text"] for table in layout.template_tables["footer"] for row in table["rows"] for cell in row
     )])
     missing = [] if CHAPTER_FIELD.search(footer) else ["{{capitulo}}"]
-    if not re.search(r"\{no_p[aá]gina\}", footer):
+    if not FOOTER_PAGE_FIELD.search(footer):
         missing.append("{{no_pagina}}")
     if missing:
         layout.template_footer = "\n".join(filter(None, (layout.template_footer, " — ".join(missing))))

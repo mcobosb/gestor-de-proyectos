@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Callable
 
 from municipalities import Municipality, resolve_municipalities
 from cpv_catalog import CpvEntry, resolve_cpv_codes
+from tools._shared.budget_sources import budget_item_description
 
 if TYPE_CHECKING:
     from bc3_gui import BudgetApp
@@ -44,6 +45,7 @@ REPORT_TITLES = {
     "Presupuesto mediciones": "PRESUPUESTO",
     "Presupuesto resumen": "RESUMEN DE PRESUPUESTO",
 }
+REPORT_DISPLAY_TITLES = {"Presupuesto mediciones": "PRESUPUESTO Y MEDICIONES"}
 CERTIFICATION_REPORT_NAMES = ("Resumen certificaciones", "Certificaciones con mediciones")
 DEVIATION_REPORT_NAME = "Informe de desviaciones"
 PERCENTAGE_FIELDS = {
@@ -444,8 +446,9 @@ def build_pdf_report(
         block = table([], [row], ratios, bold_rows=(0,))
         block.keepWithNext = True
         story.append(block)
-        if item.text:
-            story.append(layout.description(item.text))
+        description = budget_item_description(item) if report == "Presupuesto mediciones" else item.text
+        if description:
+            story.append(layout.description(description))
 
     def components(item):
         """Obtiene la descomposición con precios actuales y valida recursos disponibles."""
@@ -640,7 +643,8 @@ def build_pdf_report(
         layout.header(canvas, document, page_headings.get(document.page, current_heading),
                       project_label,
                       footer=f"{date.today():%d/%m/%Y}",
-                      column_headers=column_headers, ratios=column_ratios)
+                      column_headers=column_headers, ratios=column_ratios,
+                      display_title=REPORT_DISPLAY_TITLES.get(report))
 
     return story, page_header
 
@@ -677,7 +681,9 @@ def write_pdf(app: BudgetApp, report: str, target: Path) -> None:
 
     document = ReportDocument(
         str(target), pagesize=A4, rightMargin=RIGHT_MARGIN - 6, leftMargin=LEFT_MARGIN - 6,
-        topMargin=layout.top_margin(header_title, project_label, column_headers, column_ratios),
+        topMargin=layout.top_margin(
+            REPORT_DISPLAY_TITLES.get(report, header_title), project_label, column_headers, column_ratios,
+        ),
         bottomMargin=layout.bottom_margin(), title=f"{report} - {title}",
         author=settings.document_author,
     )
