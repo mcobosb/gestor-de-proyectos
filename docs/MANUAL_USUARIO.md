@@ -157,6 +157,9 @@ puedes activar individualmente. Cada informe seleccionado crea su ODT base vací
 sobrescribir al generarlo desde la herramienta de Presupuesto.
 El índice enlaza el PDF, mientras que los archivos originales asociados se
 conservan como adjuntos. Los anejos se renombran y renumeran según la selección.
+En el maestro, las portadas de planos y presupuesto van seguidas de sus índices:
+recogen los elementos seleccionados y sus páginas dentro del ODM. Al actualizar
+los vínculos, actualiza también los campos para reflejar los cambios de paginación.
 Los archivos ajenos a la entrega no se sobrescriben.
 La selección realizada y el nombre del maestro se guardan en el registro del
 proyecto y se restauran al volver a abrir la estructura documental.

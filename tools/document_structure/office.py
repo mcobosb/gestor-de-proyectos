@@ -1391,6 +1391,94 @@ def _add_plan_pages(
         position += 1
 
 
+def _add_document_indices(root, entries: list[dict[str, str]], links: list[Path]) -> None:
+    """Inserta índices locales con referencias a las páginas reales del maestro."""
+    body = root.find(f"{_tag('office:body')}/{_tag('office:text')}")
+    automatic = root.find(_tag("office:automatic-styles"))
+    if body is None or automatic is None:
+        raise ValueError("El maestro no contiene el cuerpo o los estilos de los índices.")
+    title_style = next((
+        style for style in automatic
+        if style.get(_tag("style:name")) == "ReportContentsTitle"
+    ), None)
+    if title_style is None:
+        raise ValueError("El maestro no contiene el estilo de título de los índices.")
+    entry_style = next((
+        style for style in automatic
+        if style.get(_tag("style:name")) == "PPTPContents1"
+    ), None)
+    if entry_style is None:
+        raise ValueError("El maestro no contiene el estilo de entradas de los índices.")
+    labels = {
+        entry["href"]: entry["text"]
+        for entry in entries
+        if entry.get("style") == "P20" and entry.get("href") and entry.get("text")
+    }
+    plan_items = [
+        (entry["text"], entry["href"], f"ProjectPlanStart{entry['plan']}")
+        for entry in entries if "plan" in entry
+    ]
+    budget_items = [
+        (
+            labels.get(_master_link(path), path.stem.upper()),
+            _master_link(path),
+            f"ProjectDocumentStart{index}",
+        )
+        for index, path in enumerate(links, 1)
+        if path.parts and path.parts[0].startswith("DOC04")
+    ]
+    if plan_items or budget_items:
+        index_style = deepcopy(entry_style)
+        index_style.set(_tag("style:name"), "ProjectDocumentIndexEntry")
+        automatic.append(index_style)
+    for number, title, items in (
+        (2, "ÍNDICE DE PLANOS", plan_items),
+        (4, "ÍNDICE DEL DOCUMENTO Nº 4. PRESUPUESTO", budget_items),
+    ):
+        if not items or not any(entry.get("cover") == str(number) for entry in entries):
+            continue
+        cover = next((
+            child for child in body
+            if any(
+                bookmark.get(_tag("text:name")) == f"ProjectMajorDocumentStart{number}"
+                for bookmark in child.iter(_tag("text:bookmark"))
+            )
+        ), None)
+        if cover is None:
+            raise ValueError(f"El documento {number} no tiene una portada para su índice.")
+        name = f"ProjectDocumentIndexTitle{number}"
+        style = deepcopy(title_style)
+        style.set(_tag("style:name"), name)
+        style.set(_tag("style:master-page-name"), f"ProjectMajorCoverPage{number}")
+        properties = style.find(_tag("style:paragraph-properties"))
+        if properties is None:
+            properties = ET.SubElement(style, _tag("style:paragraph-properties"))
+        properties.set(_tag("fo:break-before"), "page")
+        automatic.append(style)
+        heading = ET.Element(_tag("text:p"), {_tag("text:style-name"): name})
+        heading.text = title
+        ET.SubElement(heading, _tag("text:bookmark"), {
+            _tag("text:name"): f"ProjectDocumentIndexStart{number}",
+        })
+        position = list(body).index(cover) + 2
+        body.insert(position, heading)
+        position += 1
+        for label, href, target in items:
+            paragraph = ET.Element(_tag("text:p"), {
+                _tag("text:style-name"): "ProjectDocumentIndexEntry",
+            })
+            _set_paragraph_text(paragraph, label, href)
+            ET.SubElement(paragraph, _tag("text:tab"))
+            link = ET.SubElement(paragraph, _tag("text:a"), {
+                _tag("xlink:href"): f"#{target}", _tag("xlink:type"): "simple",
+            })
+            ET.SubElement(link, _tag("text:bookmark-ref"), {
+                _tag("text:ref-name"): target, _tag("text:reference-format"): "page",
+            }).text = "1"
+            body.insert(position, paragraph)
+            position += 1
+
+
 def _add_annex_covers(root, entries: list[dict[str, str]], links: list[Path]) -> None:
     """Inserta portadas propias del maestro, fuera de las secciones vinculadas."""
     body = root.find(f"{_tag('office:body')}/{_tag('office:text')}")
@@ -1584,6 +1672,7 @@ def write_project_master(
                     _add_annex_covers(root, index_entries, links)
                     if plan_previews:
                         _add_plan_pages(root, index_entries, plan_previews)
+                    _add_document_indices(root, index_entries, links)
                     root.set("xmlns:ooow", _WRITER_NAMESPACE)
                     body = root.find(f"{_tag('office:body')}/{_tag('office:text')}")
                     if body is None:

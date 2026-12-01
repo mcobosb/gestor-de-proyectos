@@ -54,6 +54,119 @@ def _write_test_pdf(path: Path) -> None:
 class DocumentStructureTests(unittest.TestCase):
     """Comprueba la generación de documentos técnicos y del maestro ODM."""
 
+    def test_master_has_plan_and_budget_indices_after_document_covers(self) -> None:
+        """Cada portada precede a su índice con vínculos y páginas actualizables."""
+        from pypdf import PdfReader
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "proyecto.json"
+            project.touch()
+            app = SimpleNamespace(
+                report_settings=ReportSettings(), budget_items=[], planning_state={},
+                pptp_state={}, _project_title=lambda: "Proyecto",
+            )
+            master, _ = generate_project_package(
+                project, app, "Maestro.odm", [],
+                [{"title": "Situación"}, {"title": "Planta general"}],
+                budget_reports=["Mediciones", "Descompuestos"], include_budget_summary=True,
+            )
+            with ZipFile(master) as archive:
+                content = ET.fromstring(archive.read("content.xml"))
+            body = content.find(f"{_tag('office:body')}/{_tag('office:text')}")
+            children = list(body)
+            for number, expected in (
+                (2, ["PLANO Nº 01. SITUACIÓN", "PLANO Nº 02. PLANTA GENERAL"]),
+                (4, ["MEDICIONES", "DESCOMPUESTOS", "PRESUPUESTO RESUMEN"]),
+            ):
+                heading = next(
+                    element for element in children
+                    if element.get(_tag("text:style-name")) == f"ProjectDocumentIndexTitle{number}"
+                )
+                start = children.index(heading)
+                self.assertEqual(
+                    [("".join(element.find(_tag("text:a")).itertext()))
+                     for element in children[start + 1:start + 1 + len(expected)]],
+                    expected,
+                )
+                for element in children[start + 1:start + 1 + len(expected)]:
+                    self.assertIsNotNone(element.find(".//" + _tag("text:bookmark-ref")))
+            soffice = shutil.which("soffice") or str(
+                Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+                / "LibreOffice" / "program" / "soffice.exe"
+            )
+            uno_python = Path(soffice).with_name("python.exe" if os.name == "nt" else "python")
+            if not Path(soffice).is_file() or not uno_python.is_file():
+                self.skipTest("LibreOffice y su Python UNO son necesarios para comprobar los índices")
+            replacement = root / "reemplazo.odt"
+            document = _new_report("Mediciones", "Proyecto", ReportSettings())
+            for index in range(120):
+                document.paragraph(f"Partida actualizada {index}", "ReportBody")
+            document.write(replacement)
+            first_budget = master.parent / DOCUMENT_FOLDERS[3] / "Mediciones.odt"
+            subprocess.run(
+                [str(uno_python), str(Path(__file__).with_name("_libreoffice_document_indices_check.py")),
+                 str(master), str(replacement), str(first_budget)],
+                check=True, capture_output=True, timeout=120,
+            )
+            for phase in (1, 2):
+                pages = [
+                    " ".join((page.extract_text() or "").split())
+                    for page in PdfReader(master.parent / f"indices-check-{phase}.pdf").pages
+                ]
+                plan_index = next(page for page in pages if "ÍNDICE DE PLANOS" in page)
+                budget_index = next(
+                    page for page in pages if "ÍNDICE DEL DOCUMENTO Nº 4. PRESUPUESTO" in page
+                )
+                for label in ("PLANO Nº 01. SITUACIÓN", "PLANO Nº 02. PLANTA GENERAL"):
+                    self.assertIn(label, plan_index)
+                for label in ("MEDICIONES", "DESCOMPUESTOS", "PRESUPUESTO RESUMEN"):
+                    self.assertIn(label, budget_index)
+                self.assertNotIn("PLANO Nº", budget_index)
+
+    def test_long_plan_index_precedes_all_plan_pages(self) -> None:
+        """Un índice de planos de varias páginas no se solapa con los planos."""
+        from pypdf import PdfReader
+
+        soffice = shutil.which("soffice") or str(
+            Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+            / "LibreOffice" / "program" / "soffice.exe"
+        )
+        if not Path(soffice).is_file():
+            self.skipTest("LibreOffice es necesario para comprobar la paginación")
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "proyecto.json"
+            project.touch()
+            app = SimpleNamespace(
+                report_settings=ReportSettings(), budget_items=[], planning_state={},
+                pptp_state={}, _project_title=lambda: "Proyecto",
+            )
+            master, _ = generate_project_package(
+                project, app, "Maestro.odm", [],
+                [{"title": f"Plano de prueba {number:02}"} for number in range(1, 61)],
+            )
+            subprocess.run(
+                [soffice, f"-env:UserInstallation={(root / 'lo-profile').as_uri()}",
+                 "--headless", "--convert-to", "pdf", "--outdir", str(root), str(master)],
+                check=True, capture_output=True, timeout=120,
+            )
+            pages = [
+                " ".join((page.extract_text() or "").split())
+                for page in PdfReader(root / "Maestro.pdf").pages
+            ]
+            index_page = next(i for i, text in enumerate(pages) if "ÍNDICE DE PLANOS" in text)
+            last_entry_page = next(
+                i for i in range(index_page, len(pages))
+                if "PLANO Nº 60. PLANO DE PRUEBA 60" in pages[i]
+            )
+            first_plan_page = next(
+                i for i in range(index_page + 1, len(pages))
+                if "PLANO Nº 01. PLANO DE PRUEBA 01" in pages[i]
+            )
+            self.assertGreater(last_entry_page, index_page)
+            self.assertGreater(first_plan_page, last_entry_page)
+
     def test_updated_budget_reports_keep_master_headers_and_footers(self) -> None:
         """Los informes vinculados conservan la página maestra al actualizar sus capítulos."""
         from pypdf import PdfReader
@@ -2858,6 +2971,7 @@ class DocumentStructureTests(unittest.TestCase):
         cases = (
             ("planos", {"plans": [{"title": "Situación"}]}, [2]),
             ("presupuesto", {"budget_reports": ["Mediciones"]}, [4]),
+            ("precios", {"budget_reports": ["Cuadro de precios 1 y 2 por capítulos"]}, [4]),
             ("resumen", {"include_budget_summary": True}, [1, 4]),
             ("todos", {
                 "memory_documents": [{"title": "Objeto", "outline": ["Alcance"]}],
@@ -2886,6 +3000,21 @@ class DocumentStructureTests(unittest.TestCase):
                         content = ET.fromstring(archive.read("content.xml"))
                     body = content.find(f"{_tag('office:body')}/{_tag('office:text')}")
                     paragraphs = list(body)
+                    index_numbers = [
+                        int(node.get(_tag("text:style-name"))[-1])
+                        for node in paragraphs
+                        if node.get(_tag("text:style-name"), "").startswith("ProjectDocumentIndexTitle")
+                    ]
+                    self.assertEqual(index_numbers, [number for number in expected if number in (2, 4)])
+                    if name == "precios":
+                        index = next(
+                            i for i, node in enumerate(paragraphs)
+                            if node.get(_tag("text:style-name")) == "ProjectDocumentIndexTitle4"
+                        )
+                        self.assertEqual(
+                            "".join(paragraphs[index + 1].find(_tag("text:a")).itertext()),
+                            "CUADRO DE PRECIOS 1 Y 2 POR CAPÍTULOS",
+                        )
                     covers = [
                         node for node in paragraphs
                         if node.get(_tag("text:style-name"), "").startswith("ProjectMajorCoverNumber")

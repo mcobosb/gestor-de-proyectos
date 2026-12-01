@@ -57,7 +57,9 @@ def check(master, replacement, linked_pdf):
                 if field.supportsService("com.sun.star.text.TextField.GetReference")
                 and field.SourceName == "ProjectPlanStart1"
             ]
-            assert len(refs) == 1 and int(refs[0].getPresentation(False)) == page, page
+            assert len(refs) == 2 and all(
+                int(field.getPresentation(False)) == page for field in refs
+            ), page
             document.store()
             shutil.copyfile(master, master.parent / f"plans-check-{phase}.odm")
             document.storeToURL((master.parent / f"plans-check-{phase}.pdf").as_uri(), (
