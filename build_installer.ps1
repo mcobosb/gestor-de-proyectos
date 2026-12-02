@@ -87,10 +87,6 @@ foreach ($requiredResource in @(
     "redaccion\quality_assurance\BIBLIOTECA.zip",
     "redaccion\quality_assurance\Plan_Aseguramiento_Calidad_CTE_CE_PG3-v2.xlsx",
     "redaccion\rcd\Codigos_LER_BCCA2023.csv",
-    "utilidades\sda\plantilla.odt",
-    "utilidades\sda\tarifa.csv",
-    "utilidades\sda\categorias_sda.csv",
-    "utilidades\sda\delegaciones.txt",
     "BCCA2023_V02.bc3"
 )) {
     $resourcePath = Join-Path $toolsSource $requiredResource
@@ -221,6 +217,13 @@ if (Test-Path (Join-Path $distributionDirectory "bc3_gui.py")) {
 }
 $installedTools = Join-Path $distributionDirectory "tools"
 New-Item -ItemType Directory -Force -Path $installedTools | Out-Null
+$staleSdaResources = @("plantilla.odt", "tarifa.csv", "categorias_sda.csv", "delegaciones.txt")
+foreach ($resourceName in $staleSdaResources) {
+    $staleResource = Join-Path $installedTools "utilidades\sda\$resourceName"
+    if (Test-Path -LiteralPath $staleResource -PathType Leaf) {
+        Remove-Item -LiteralPath $staleResource -Force
+    }
+}
 Get-ChildItem -LiteralPath $installedTools -Filter "*.pyd" -Recurse -File |
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 foreach ($extension in $compiledTools) {
@@ -236,6 +239,9 @@ foreach ($resource in Get-ChildItem $toolsSource -Recurse -File) {
         continue
     }
     $relativePath = $resource.FullName.Substring($toolsSource.Length + 1)
+    if ($relativePath -match '^utilidades[\\/]sda[\\/]') {
+        continue
+    }
     $destination = Join-Path $installedTools $relativePath
     New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null
     Copy-Item -LiteralPath $resource.FullName -Destination $destination -Force

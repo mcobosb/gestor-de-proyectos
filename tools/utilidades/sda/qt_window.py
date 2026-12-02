@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from datetime import date
+import json
+import os
 from pathlib import Path
+import tempfile
 
 from PySide6.QtCore import QSignalBlocker, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QIntValidator
@@ -13,42 +16,86 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from . import TOOL_LABEL
+from . import TOOL_LABEL, settings_directory
 from .generation import (
-    DEFAULT_TARIFF, calculate, generate, history, load_categories,
-    load_delegations, load_tariff, money, number,
+    BILLING_FIELDS, DEFAULT_COMPETENCE, calculate, default_document_names,
+    generate, history, import_old_history, load_billing, load_library, load_tariff,
+    migrate_library_history, money, number, description, prepare_library, save_tariff,
+    validate_document_names,
+)
+
+LABORATORY_DELIVERY = (
+    "La documentación y los resultados de los trabajos se entregarán al técnico responsable "
+    "del contrato, quien dará el visto bueno a los trabajos ejecutados. Una vez conformados, "
+    "se procederá a la tramitación de la facturación correspondiente."
 )
 
 
 class SdaWindow(QDialog):
     """Edita los datos de un expediente y conserva sus documentos generados."""
 
-    def __init__(self, app) -> None:
+    def __init__(self, app, library_path: Path) -> None:
         """Crea el formulario, la tabla de tarifas y el historial."""
         super().__init__(app)
         self.setWindowTitle(TOOL_LABEL)
         self.resize(1250, 800)
-        self.tariff_path = DEFAULT_TARIFF
-        self.tariff = load_tariff()
-        self.categories = load_categories()
-        self.delegations = load_delegations()
-        self.destination: Path | None = None
+        self.library_path = library_path.resolve()
+        self.library_settings = settings_directory(app) / "sda_biblioteca.json"
+        self.tariff, self.categories, self.delegations, self.template_path = load_library(self.library_path)
+        self.tariff_path = self.library_path / "Datos" / "tarifa.csv"
+        if self.library_settings.exists():
+            try:
+                configured = json.loads(self.library_settings.read_text(encoding="utf-8"))
+                if "plantilla" in configured:
+                    selected = Path(configured["plantilla"]).resolve()
+                    if selected.parent == self.library_path and not selected.exists():
+                        selected = self.library_path / "Plantilla" / selected.name
+                    if (not selected.is_file() or selected.suffix.casefold() != ".odt"
+                            or selected.parent != self.library_path / "Plantilla"):
+                        raise ValueError(f"La plantilla no está en la biblioteca seleccionada: {selected}")
+                    self.template_path = selected
+            except (OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
+                QMessageBox.warning(self, TOOL_LABEL, f"No se puede cargar la plantilla guardada:\n{exc}")
+        self.history_destination = self.library_path / "Historial"
+        self.legacy_history_destination: Path | None = None
+        self.document_destination: Path | None = None
+        self.folder_settings = settings_directory(app) / "sda_carpetas.json"
         self._dirty = False
         self._loading = True
         self.fields: dict[str, QLineEdit | QTextEdit | QComboBox] = {}
         self._history: list[tuple[Path, dict]] = []
 
         layout = QVBoxLayout(self)
-        destination_row = QHBoxLayout()
-        destination_row.addWidget(QLabel("Carpeta de destino"))
-        self.destination_label = QLineEdit()
-        self.destination_label.setReadOnly(True)
-        self.destination_label.setPlaceholderText("Selecciona una carpeta para los expedientes")
-        destination_row.addWidget(self.destination_label, 1)
-        choose_destination = QPushButton("Elegir carpeta…")
-        choose_destination.clicked.connect(self._choose_destination)
-        destination_row.addWidget(choose_destination)
-        layout.addLayout(destination_row)
+        for label, attr, chooser in (
+            ("Biblioteca SDA", "library_label", self._choose_library_folder),
+            ("Documentos y presupuestos", "document_label", self._choose_document_destination),
+        ):
+            row = QHBoxLayout()
+            row.addWidget(QLabel(label))
+            field = QLineEdit()
+            field.setReadOnly(True)
+            field.setPlaceholderText("Selecciona una carpeta")
+            setattr(self, attr, field)
+            if attr == "library_label":
+                field.setText(str(self.library_path))
+            row.addWidget(field, 1)
+            choose = QPushButton("Elegir carpeta…")
+            choose.clicked.connect(chooser)
+            row.addWidget(choose)
+            layout.addLayout(row)
+
+        template_row = QHBoxLayout()
+        template_row.addWidget(QLabel("Plantilla SDA"))
+        self.template_label = QLineEdit(str(self.template_path))
+        self.template_label.setReadOnly(True)
+        template_row.addWidget(self.template_label, 1)
+        select_template = QPushButton("Seleccionar plantilla…")
+        select_template.clicked.connect(self._choose_template)
+        template_row.addWidget(select_template)
+        edit_template = QPushButton("Editar plantilla…")
+        edit_template.clicked.connect(self._edit_template)
+        template_row.addWidget(edit_template)
+        layout.addLayout(template_row)
 
         tabs = QTabWidget()
         self.tabs = tabs
@@ -65,8 +112,13 @@ class SdaWindow(QDialog):
         close.clicked.connect(self.close)
         buttons.addWidget(close)
         layout.addLayout(buttons)
+        self._load_folders()
         self._populate_tariff()
+        self._migrate_history(self.library_path)
+        self._refresh_history()
         self._loading = False
+        self._update_location_suggestion()
+        self._dirty = False
 
     def _mark_dirty(self, *_args) -> None:
         """Marca cambios de usuario que todavía no se han generado."""
@@ -80,28 +132,55 @@ class SdaWindow(QDialog):
         panel = QWidget()
         form = QFormLayout(panel)
         definitions = (
-            ("Agno", "Año del expediente (cabecera GEX)", "line"),
-            ("Num_expediente", "N.º de expediente (cabecera GEX)", "line"),
-            ("Tipo_de_Contrato", "Tipo de contrato", "type"),
-            ("Delegacion", "Delegación", "delegation"),
-            ("Categoria_SDA", "Categoría SDA", "category"),
+            ("Agno", "Año del expediente", "line"),
+            ("Num_expediente", "N.º de expediente", "line"),
+            ("Nombre_expediente", "Nombre del expediente", "line"),
             ("Asunto", "Asunto", "line"),
+            ("Tipo_de_Contrato", "Tipo de contrato", "type"),
+            ("Categoria_SDA", "Categoría SDA", "category"),
+            ("Delegacion", "Delegación", "delegation"),
             ("Desglose_del_precio", "Desglose del precio", "line"),
             ("Plazo_de_ejecucion", "Plazo de ejecución", "line"),
-            ("Aplicacion_presupuestaria", "Aplicación presupuestaria", "line"),
+            ("aplicaciones_presupuestarias", "Aplicación presupuestaria", "applications"),
+            ("acreditacion_competencia", "Acreditación de la competencia municipal", "text"),
             ("Objeto_del_contrato", "Objeto del contrato", "text"),
-            ("Lugar_de_Ejecucion", "Lugar de ejecución / entrega", "line"),
-            ("caracteristicas_lotes", "Características de cada elemento o lote", "text"),
-            ("costes_directos_indirectos", "Costes directos, indirectos y otros gastos", "text"),
-            ("costes_salariales", "Costes salariales desglosados", "text"),
-            ("Unidad_Tramitadora", "Unidad tramitadora (DIR3)", "line"),
-            ("Departamento_factura_no_FACe", "Departamento (factura no FACe)", "line"),
+            ("Lugar_de_Ejecucion", "Lugar de ejecución", "text"),
+            ("requisitos_tecnicos", "Requisitos técnicos adicionales (opcional)", "text"),
+            ("condiciones_ofertas", "Condiciones de las ofertas (opcional)", "text"),
+            ("caracteristicas_lotes", "Características de cada elemento o lote (opcional)", "text"),
+            ("mejoras_tecnicas", "Posibles mejoras técnicas (opcional)", "text"),
+            ("costes_directos_indirectos", "Costes directos, indirectos y otros gastos (opcional)", "text"),
+            ("costes_salariales", "Costes salariales desglosados (opcional)", "text"),
             ("Documentacion_a_presentar", "Documentación a presentar", "text"),
-            ("otra_documentacion", "Otra documentación técnica", "text"),
+            ("otra_documentacion", "Otra documentación técnica (opcional)", "text"),
             ("Condiciones_especiales_ejecucion", "Condiciones especiales de ejecución", "text"),
             ("Responsable_del_contrato", "Responsable del contrato", "line"),
         )
         for key, label, kind in definitions:
+            if kind == "applications":
+                group = QWidget()
+                group_layout = QVBoxLayout(group)
+                group_layout.setContentsMargins(0, 0, 0, 0)
+                self.applications = QTableWidget(1, 2)
+                self.applications.setHorizontalHeaderLabels(["Número", "Texto"])
+                self.applications.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+                self.applications.verticalHeader().setDefaultSectionSize(
+                    max(42, self.applications.fontMetrics().height() + 28)
+                )
+                self.applications.setMinimumHeight(115)
+                self.applications.itemChanged.connect(self._mark_dirty)
+                group_layout.addWidget(self.applications)
+                controls = QHBoxLayout()
+                add = QPushButton("Añadir")
+                add.clicked.connect(self._add_application)
+                controls.addWidget(add)
+                remove = QPushButton("Eliminar")
+                remove.clicked.connect(self._remove_application)
+                controls.addWidget(remove)
+                controls.addStretch()
+                group_layout.addLayout(controls)
+                form.addRow(label, group)
+                continue
             if kind == "text":
                 widget = QTextEdit()
                 widget.setMaximumHeight(95)
@@ -124,10 +203,28 @@ class SdaWindow(QDialog):
         self.fields["Agno"].setText(str(date.today().year))
         self.fields["Agno"].setValidator(QIntValidator(2000, 2100, self))
         self.fields["Desglose_del_precio"].setText("Precios unitarios según tarifa")
+        self.fields["acreditacion_competencia"].setPlainText(DEFAULT_COMPETENCE)
         self.fields["Tipo_de_Contrato"].currentTextChanged.connect(self._update_categories)
+        self.fields["Categoria_SDA"].currentTextChanged.connect(self._update_location_suggestion)
         self._update_categories()
         scroll.setWidget(panel)
         return scroll
+
+    def _add_application(self) -> None:
+        """Añade una aplicación presupuestaria editable."""
+        self.applications.insertRow(self.applications.rowCount())
+        self._mark_dirty()
+
+    def _remove_application(self) -> None:
+        """Elimina la aplicación seleccionada y conserva una fila para editar."""
+        row = self.applications.currentRow()
+        if row < 0:
+            QMessageBox.information(self, TOOL_LABEL, "Selecciona la aplicación que deseas eliminar.")
+            return
+        self.applications.removeRow(row)
+        if not self.applications.rowCount():
+            self.applications.insertRow(0)
+        self._mark_dirty()
 
     def _update_categories(self) -> None:
         """Filtra las categorías por el tipo de contrato seleccionado."""
@@ -142,6 +239,21 @@ class SdaWindow(QDialog):
             index = combo.findText(previous)
             if index >= 0:
                 combo.setCurrentIndex(index)
+        self._update_location_suggestion()
+
+    def _update_location_suggestion(self, *_args) -> None:
+        """Sugiere la entrega al responsable para la categoría de laboratorio."""
+        if self._loading:
+            return
+        location = self.fields["Lugar_de_Ejecucion"]
+        category = self.fields["Categoria_SDA"].currentText().casefold()
+        laboratory = (self.fields["Tipo_de_Contrato"].currentText() == "Servicios"
+                      and "servicios de laboratorio" in category)
+        current = location.toPlainText().strip()
+        if laboratory and not current:
+            location.setPlainText(LABORATORY_DELIVERY)
+        elif not laboratory and current == LABORATORY_DELIVERY:
+            location.clear()
 
     def _build_tariff(self) -> QWidget:
         """Crea el selector de tarifa, cantidades y parámetros económicos."""
@@ -151,9 +263,15 @@ class SdaWindow(QDialog):
         self.tariff_label = QLabel(str(self.tariff_path))
         self.tariff_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         path_row.addWidget(self.tariff_label, 1)
-        choose = QPushButton("Seleccionar tarifa CSV…")
-        choose.clicked.connect(self._choose_tariff)
-        path_row.addWidget(choose)
+        folder = QPushButton("Carpeta de biblioteca…")
+        folder.clicked.connect(self._choose_library_folder)
+        path_row.addWidget(folder)
+        library = QPushButton("Editar biblioteca de ensayos…")
+        library.clicked.connect(self._edit_library)
+        path_row.addWidget(library)
+        billing = QPushButton("Datos de facturación…")
+        billing.clicked.connect(self._edit_billing)
+        path_row.addWidget(billing)
         layout.addLayout(path_row)
         filters = QHBoxLayout()
         self.search = QLineEdit()
@@ -169,6 +287,7 @@ class SdaWindow(QDialog):
         layout.addLayout(filters)
         self.table = QTableWidget()
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.verticalHeader().setDefaultSectionSize(max(42, self.table.fontMetrics().height() + 28))
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemChanged.connect(self._quantity_changed)
@@ -214,8 +333,11 @@ class SdaWindow(QDialog):
         load.clicked.connect(self._load_history)
         buttons.addWidget(load)
         open_document = QPushButton("Abrir documento")
-        open_document.clicked.connect(self._open_document)
+        open_document.clicked.connect(lambda: self._open_document())
         buttons.addWidget(open_document)
+        open_budget = QPushButton("Abrir presupuesto")
+        open_budget.clicked.connect(lambda: self._open_document("presupuesto"))
+        buttons.addWidget(open_budget)
         refresh = QPushButton("Actualizar")
         refresh.clicked.connect(self._refresh_history)
         buttons.addWidget(refresh)
@@ -225,7 +347,11 @@ class SdaWindow(QDialog):
 
     def _populate_tariff(self) -> None:
         """Muestra todas las columnas y habilita únicamente las cantidades."""
-        columns = [column for column in self.tariff.columns if column != "id"]
+        label_column = "ensayo" if "ensayo" in self.tariff.columns else next(
+            (column for column in self.tariff.columns
+             if column not in {"id", self.tariff.price_column}), "id",
+        )
+        columns = [label_column, self.tariff.price_column]
         with QSignalBlocker(self.table):
             self.table.clear()
             self.table.setRowCount(len(self.tariff.rows))
@@ -236,6 +362,7 @@ class SdaWindow(QDialog):
             for index, row in enumerate(self.tariff.rows):
                 for column, key in enumerate(columns):
                     item = QTableWidgetItem(row[key])
+                    item.setToolTip(description(row))
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                     self.table.setItem(index, column, item)
                 self.table.setItem(index, len(columns), QTableWidgetItem(""))
@@ -294,6 +421,11 @@ class SdaWindow(QDialog):
             for index, row in enumerate(self.tariff.rows)
             if self.table.item(index, self.table.columnCount() - 2).text().strip()
         ]
+        data["aplicaciones_presupuestarias"] = [
+            {"numero": self.applications.item(row, 0).text() if self.applications.item(row, 0) else "",
+             "texto": self.applications.item(row, 1).text() if self.applications.item(row, 1) else ""}
+            for row in range(self.applications.rowCount())
+        ]
         return data
 
     def _update_totals(self, *_args) -> None:
@@ -320,60 +452,399 @@ class SdaWindow(QDialog):
                     self.table.item(index, self.table.columnCount() - 1).setText("")
             self.total_label.setText(str(exc))
 
-    def _choose_destination(self) -> None:
-        """Selecciona la carpeta que contiene los expedientes generados."""
-        folder = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta para expedientes SDA")
-        if folder:
-            self.destination = Path(folder)
-            self.destination_label.setText(folder)
-            self._refresh_history()
-
-    def _choose_tariff(self) -> None:
-        """Carga otra tarifa CSV sin mezclar cantidades de tarifas distintas."""
-        path, _ = QFileDialog.getOpenFileName(self, "Seleccionar tarifa SDA", "", "CSV (*.csv)")
-        if not path:
+    def _load_folders(self) -> None:
+        """Recupera las carpetas configuradas sin ocultar errores de lectura."""
+        if not self.folder_settings.exists():
             return
         try:
-            tariff = load_tariff(Path(path))
+            settings = json.loads(self.folder_settings.read_text(encoding="utf-8"))
+            if not isinstance(settings, dict):
+                raise ValueError("La configuración de carpetas no es válida.")
+            for key, attr in (
+                ("datos", "legacy_history_destination"),
+                ("documentos", "document_destination"),
+            ):
+                value = settings.get(key)
+                if value is None:
+                    continue
+                if not isinstance(value, str) or not value or not Path(value).is_dir():
+                    raise ValueError(f"La carpeta guardada para {key} no está disponible: {value}")
+                setattr(self, attr, Path(value))
+                if key == "documentos":
+                    self.document_label.setText(value)
         except (OSError, UnicodeError, ValueError) as exc:
-            QMessageBox.critical(self, TOOL_LABEL, f"No se puede cargar la tarifa:\n{exc}")
+            QMessageBox.warning(self, TOOL_LABEL, f"No se pueden cargar las carpetas SDA:\n{exc}")
+
+    def _choose_document_destination(self) -> None:
+        """Selecciona dónde guardar los documentos y presupuestos nuevos."""
+        selected = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta para documentos SDA")
+        if not selected:
+            return
+        path = Path(selected).resolve()
+        if path == self.history_destination.resolve():
+            QMessageBox.warning(self, TOOL_LABEL, "Selecciona carpetas distintas para datos y documentos.")
+            return
+        data_path = self.legacy_history_destination
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.folder_settings.parent, delete=False,
+            ) as stream:
+                temporary = Path(stream.name)
+                json.dump({"datos": str(data_path) if data_path else None,
+                           "documentos": str(path)},
+                          stream, ensure_ascii=False, indent=2)
+            os.replace(temporary, self.folder_settings)
+        except OSError as exc:
+            QMessageBox.critical(self, TOOL_LABEL, f"No se pueden guardar las carpetas SDA:\n{exc}")
+            return
+        finally:
+            if temporary is not None and temporary.exists():
+                temporary.unlink()
+        self.document_destination = path
+        self.document_label.setText(str(path))
+
+    def _save_library_settings(self, folder: Path, template: Path) -> None:
+        """Guarda la biblioteca y la plantilla juntas de forma atómica."""
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.library_settings.parent, delete=False,
+            ) as stream:
+                temporary = Path(stream.name)
+                json.dump({"carpeta": str(folder), "plantilla": str(template)},
+                          stream, ensure_ascii=False)
+            os.replace(temporary, self.library_settings)
+        finally:
+            if temporary is not None and temporary.exists():
+                temporary.unlink()
+
+    def _migrate_history(self, library: Path) -> None:
+        """Conserva los expedientes existentes al adoptar el nuevo historial."""
+        try:
+            problems = migrate_library_history(library)
+            if self.legacy_history_destination is not None:
+                problems.extend(import_old_history(self.legacy_history_destination, library / "Historial"))
+            if problems:
+                QMessageBox.warning(self, TOOL_LABEL, "Algunos expedientes no se han podido trasladar:\n"
+                                    + "\n".join(problems))
+        except (OSError, UnicodeError, ValueError) as exc:
+            QMessageBox.warning(self, TOOL_LABEL, f"No se ha podido actualizar el historial:\n{exc}")
+
+    def _set_template(self, path: Path) -> bool:
+        """Recuerda la plantilla seleccionada para siguientes sesiones."""
+        try:
+            if (not path.is_file() or path.suffix.casefold() != ".odt"
+                    or path.resolve().parent != self.library_path / "Plantilla"):
+                raise ValueError("Selecciona una plantilla ODT dentro de la biblioteca SDA.")
+            self._save_library_settings(self.library_path, path.resolve())
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, TOOL_LABEL, f"No se puede seleccionar la plantilla:\n{exc}")
+            return False
+        self.template_path = path.resolve()
+        self.template_label.setText(str(self.template_path))
+        return True
+
+    def _choose_template(self) -> None:
+        """Selecciona una plantilla ODT editable para la generación SDA."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Seleccionar plantilla SDA", str(self.library_path / "Plantilla"), "ODT (*.odt)",
+        )
+        if path:
+            self._set_template(Path(path))
+
+    def _edit_template(self) -> None:
+        """Abre la plantilla editable de la biblioteca externa."""
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.template_path))):
+            QMessageBox.critical(self, TOOL_LABEL, f"No se puede abrir la plantilla:\n{self.template_path}")
+
+    def _choose_library_folder(self) -> None:
+        """Selecciona otra biblioteca externa completa sin sobrescribir sus archivos."""
+        folder = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta de la biblioteca SDA")
+        if not folder:
             return
         if self._data()["lineas"] and QMessageBox.question(
             self, TOOL_LABEL, "Al cambiar de tarifa se borrarán las cantidades. ¿Continuar?"
         ) != QMessageBox.StandardButton.Yes:
             return
-        self.tariff_path = Path(path)
+        path = Path(folder).resolve()
+        try:
+            prepare_library(path)
+            tariff, categories, delegations, template = load_library(path)
+            self._save_library_settings(path, template)
+        except (OSError, UnicodeError, ValueError) as exc:
+            QMessageBox.critical(self, TOOL_LABEL, f"No se puede preparar la biblioteca:\n{exc}")
+            return
+        self.library_path = path
+        self.library_label.setText(str(path))
+        self.history_destination = path / "Historial"
+        self.tariff_path = path / "Datos" / "tarifa.csv"
         self.tariff = tariff
-        self.tariff_label.setText(path)
+        self.categories = categories
+        self.delegations = delegations
+        self.template_path = template
+        self.template_label.setText(str(template))
+        self.tariff_label.setText(str(self.tariff_path))
+        delegation = self.fields["Delegacion"]
+        previous = delegation.currentText()
+        with QSignalBlocker(delegation):
+            delegation.clear()
+            delegation.addItems(delegations)
+            delegation.setCurrentText(previous)
+        self._update_categories()
         self._populate_tariff()
+        self._migrate_history(path)
+        self._refresh_history()
         self._mark_dirty()
 
+    def _edit_library(self) -> None:
+        """Edita las descripciones del CSV de la biblioteca externa."""
+        try:
+            original = self.tariff_path.read_bytes()
+            if load_tariff(self.tariff_path) != self.tariff:
+                raise ValueError("La tarifa ha cambiado en disco. Vuelve a seleccionarla.")
+        except (OSError, UnicodeError, ValueError) as exc:
+            QMessageBox.critical(self, TOOL_LABEL, str(exc))
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Biblioteca de ensayos")
+        dialog.resize(900, 600)
+        layout = QVBoxLayout(dialog)
+        search = QLineEdit()
+        search.setPlaceholderText("Buscar ensayo, material o metodología…")
+        layout.addWidget(search)
+        listing = QTableWidget(len(self.tariff.rows), 3)
+        listing.setHorizontalHeaderLabels(["Material", "Ensayo", "Metodología"])
+        listing.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        listing.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        listing.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        listing.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        for index, row in enumerate(self.tariff.rows):
+            for column, key in enumerate(("material", "ensayo", "metodologia")):
+                listing.setItem(index, column, QTableWidgetItem(row.get(key, "")))
+        layout.addWidget(listing, 1)
+        layout.addWidget(QLabel("Descripción de la partida"))
+        editor = QTextEdit()
+        layout.addWidget(editor)
+        descriptions = {row["id"]: description(row) for row in self.tariff.rows}
+        current = [-1]
+
+        def select_row() -> None:
+            """Conserva el texto antes de cambiar de partida."""
+            if current[0] >= 0:
+                descriptions[self.tariff.rows[current[0]]["id"]] = editor.toPlainText()
+            current[0] = listing.currentRow()
+            editor.setPlainText(descriptions[self.tariff.rows[current[0]]["id"]]
+                                if current[0] >= 0 else "")
+            editor.setEnabled(current[0] >= 0)
+
+        def filter_rows(text: str) -> None:
+            """Filtra las partidas sin perder las descripciones editadas."""
+            for index, row in enumerate(self.tariff.rows):
+                listing.setRowHidden(index, not all(
+                    word in " ".join(row.values()).casefold() for word in text.casefold().split()
+                ))
+
+        def save() -> None:
+            """Guarda todas las descripciones si el CSV no ha cambiado externamente."""
+            if current[0] >= 0:
+                descriptions[self.tariff.rows[current[0]]["id"]] = editor.toPlainText()
+            try:
+                if self.tariff_path.read_bytes() != original:
+                    raise ValueError("La tarifa ha cambiado en disco. No se han guardado los cambios.")
+                self.tariff = save_tariff(self.tariff_path, self.tariff, descriptions)
+            except (OSError, UnicodeError, ValueError) as exc:
+                QMessageBox.critical(dialog, TOOL_LABEL, f"No se puede guardar la biblioteca:\n{exc}")
+                return
+            self._filter_tariff()
+            self._mark_dirty()
+            dialog.accept()
+
+        listing.itemSelectionChanged.connect(select_row)
+        search.textChanged.connect(filter_rows)
+        buttons = QHBoxLayout()
+        save_button = QPushButton("Guardar")
+        save_button.clicked.connect(save)
+        buttons.addWidget(save_button)
+        cancel = QPushButton("Cancelar")
+        cancel.clicked.connect(dialog.reject)
+        buttons.addWidget(cancel)
+        layout.addLayout(buttons)
+        listing.selectRow(0)
+        dialog.exec()
+
+    def _edit_billing(self) -> None:
+        """Edita los datos de facturación compartidos en la biblioteca seleccionada."""
+        path = self.library_path / "Datos" / "datos_facturacion.json"
+        try:
+            original = path.read_bytes() if path.exists() else None
+            values = load_billing(path) if original is not None else {key: "" for key in BILLING_FIELDS}
+        except (OSError, UnicodeError, ValueError) as exc:
+            QMessageBox.critical(self, TOOL_LABEL, f"No se pueden leer los datos de facturación:\n{exc}")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Datos municipales de facturación")
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(str(path)))
+        form = QFormLayout()
+        fields = {}
+        for key, label in (
+            ("Oficina_contable", "Oficina contable (código y nombre)"),
+            ("Organo_gestor", "Órgano gestor (código y nombre)"),
+            ("Unidad_Tramitadora", "Unidad tramitadora (DIR3)"),
+            ("Departamento_factura_no_FACe", "Departamento no FACe (opcional)"),
+            ("Url_FACE", "Dirección FACe"),
+            ("Url_sede", "Dirección de la sede electrónica"),
+        ):
+            widget = QLineEdit(values[key])
+            widget.setObjectName(key)
+            fields[key] = widget
+            form.addRow(label, widget)
+        layout.addLayout(form)
+
+        def save() -> None:
+            """Valida y guarda sin sobrescribir una edición externa."""
+            temporary = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=path.parent, delete=False,
+                ) as stream:
+                    temporary = Path(stream.name)
+                    json.dump({key: fields[key].text().strip() for key in BILLING_FIELDS},
+                              stream, ensure_ascii=False, indent=2)
+                load_billing(temporary)
+                current = path.read_bytes() if path.exists() else None
+                if current != original:
+                    raise ValueError("Los datos de facturación han cambiado en disco; vuelve a abrirlos.")
+                os.replace(temporary, path)
+            except (OSError, UnicodeError, ValueError) as exc:
+                QMessageBox.critical(dialog, TOOL_LABEL, f"No se pueden guardar los datos de facturación:\n{exc}")
+                return
+            finally:
+                if temporary is not None and temporary.exists():
+                    temporary.unlink()
+            dialog.accept()
+
+        buttons = QHBoxLayout()
+        save_button = QPushButton("Guardar")
+        save_button.clicked.connect(save)
+        buttons.addWidget(save_button)
+        cancel = QPushButton("Cancelar")
+        cancel.clicked.connect(dialog.reject)
+        buttons.addWidget(cancel)
+        layout.addLayout(buttons)
+        dialog.exec()
+
     def _generate(self) -> None:
-        """Genera ambos archivos en una carpeta nueva sin sobrescribir expedientes."""
-        if self.destination is None:
-            self._choose_destination()
-        if self.destination is None:
+        """Genera los datos y documentos en sus carpetas respectivas."""
+        if self.document_destination is None:
+            self._choose_document_destination()
+        if self.document_destination is None:
             return
         data = self._data()
+        try:
+            billing = load_billing(self.library_path / "Datos" / "datos_facturacion.json")
+        except (OSError, UnicodeError, ValueError) as exc:
+            QMessageBox.critical(self, TOOL_LABEL, f"No se pueden cargar los datos de facturación:\n{exc}")
+            return
         year = data["Agno"].strip()
         if year and (not year.isdigit() or not 2000 <= int(year) <= 2100):
             QMessageBox.warning(self, TOOL_LABEL, "El año del expediente debe estar entre 2000 y 2100.")
             return
+        names = self._choose_document_names(data)
+        if names is None:
+            return
         try:
-            folder = generate(data, self.tariff, self.destination)
+            names = validate_document_names(names, self.document_destination, allow_existing=True)
+            existing = {
+                name: (self.document_destination / name).read_bytes()
+                for name in names if (self.document_destination / name).exists()
+            }
+            if existing and QMessageBox.question(
+                self, TOOL_LABEL,
+                "Ya existen estos documentos:\n\n" + "\n".join(existing) +
+                "\n\n¿Deseas sobrescribirlos? Los expedientes anteriores que apunten a estos "
+                "archivos abrirán las nuevas versiones.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            folder = generate(data, self.tariff, self.history_destination, self.document_destination,
+                              self.template_path, names, billing, overwrite=existing)
         except (OSError, ValueError, TypeError) as exc:
             QMessageBox.critical(self, TOOL_LABEL, f"No se ha podido generar el expediente:\n{exc}")
             return
         self._dirty = False
         self._refresh_history()
-        QMessageBox.information(self, TOOL_LABEL, f"Documento y datos guardados en:\n{folder}")
+        QMessageBox.information(
+            self, TOOL_LABEL,
+            f"Datos guardados en:\n{folder}\n\nDocumentos guardados en:\n{self.document_destination}",
+        )
+
+    def _choose_document_names(self, data: dict) -> tuple[str, str] | None:
+        """Permite revisar los nombres y la carpeta antes de crear los documentos."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Guardar documentos SDA")
+        layout = QVBoxLayout(dialog)
+        form = QFormLayout()
+        document_name, budget_name = default_document_names(data)
+        document_field = QLineEdit(document_name)
+        budget_field = QLineEdit(budget_name)
+        document_field.setObjectName("sdaDocumentName")
+        budget_field.setObjectName("sdaBudgetName")
+        form.addRow("Documento técnico", document_field)
+        form.addRow("Presupuesto", budget_field)
+        layout.addLayout(form)
+        folder_row = QHBoxLayout()
+        folder_row.addWidget(QLabel("Carpeta"))
+        folder_label = QLineEdit(str(self.document_destination))
+        folder_label.setReadOnly(True)
+        folder_row.addWidget(folder_label, 1)
+        choose = QPushButton("Elegir carpeta…")
+
+        def choose_folder() -> None:
+            """Cambia la carpeta de documentos sin alterar los nombres."""
+            self._choose_document_destination()
+            folder_label.setText(str(self.document_destination))
+
+        choose.clicked.connect(choose_folder)
+        folder_row.addWidget(choose)
+        layout.addLayout(folder_row)
+        result: list[tuple[str, str]] = []
+
+        def accept() -> None:
+            """Evita aceptar nombres inválidos."""
+            if self.document_destination is None:
+                QMessageBox.warning(dialog, TOOL_LABEL, "Selecciona la carpeta de documentos.")
+                return
+            try:
+                names = validate_document_names(
+                    (document_field.text(), budget_field.text()), self.document_destination,
+                    allow_existing=True,
+                )
+            except ValueError as exc:
+                QMessageBox.warning(dialog, TOOL_LABEL, str(exc))
+                return
+            result.append(names)
+            dialog.accept()
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        save = QPushButton("Guardar")
+        save.clicked.connect(accept)
+        buttons.addWidget(save)
+        cancel = QPushButton("Cancelar")
+        cancel.clicked.connect(dialog.reject)
+        buttons.addWidget(cancel)
+        layout.addLayout(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return result[0]
 
     def _refresh_history(self, *_args) -> None:
         """Actualiza el historial de la carpeta de destino y muestra errores."""
-        if self.destination is None:
-            return
         try:
-            records = history(self.destination, self.history_search.text())
+            records = history(self.history_destination, self.history_search.text())
         except (OSError, ValueError) as exc:
             self._history = []
             self.history_table.setRowCount(0)
@@ -440,13 +911,29 @@ class SdaWindow(QDialog):
             for key, widget in self.fields.items():
                 if key == "Tipo_de_Contrato":
                     continue
-                value = str(data.get(key, ""))
+                value = str(data.get(key, DEFAULT_COMPETENCE if key == "acreditacion_competencia" else ""))
                 if isinstance(widget, QTextEdit):
                     widget.setPlainText(value)
                 elif isinstance(widget, QComboBox):
                     widget.setCurrentText(value)
                 else:
                     widget.setText(value)
+            applications = data.get("aplicaciones_presupuestarias")
+            if applications is None:
+                legacy = str(data.get("Aplicacion_presupuestaria", "")).strip()
+                parts = legacy.split(maxsplit=1)
+                applications = ([{"numero": parts[0], "texto": parts[1] if len(parts) > 1 else ""}]
+                                if parts else [])
+            if not isinstance(applications, list) or any(
+                not isinstance(item, dict) for item in applications
+            ):
+                raise ValueError("Las aplicaciones presupuestarias guardadas no son válidas.")
+            with QSignalBlocker(self.applications):
+                self.applications.setRowCount(max(1, len(applications)))
+                self.applications.clearContents()
+                for index, application in enumerate(applications):
+                    for column, key in enumerate(("numero", "texto")):
+                        self.applications.setItem(index, column, QTableWidgetItem(str(application.get(key, ""))))
             quantities = {str(line["id"]): str(line["cantidad"]) for line in data["lineas"]}
             with QSignalBlocker(self.table):
                 for index, row in enumerate(self.tariff.rows):
@@ -461,16 +948,27 @@ class SdaWindow(QDialog):
         self._update_totals()
         self.tabs.setCurrentIndex(0)
 
-    def _open_document(self) -> None:
+    def _open_document(self, field: str = "archivo") -> None:
         """Abre el ODT seleccionado sin permitir rutas fuera del expediente."""
         selected = self._selected_record()
         if selected is None:
             return
         folder, record = selected
-        name = record.get("archivo")
+        name = record.get(field)
+        if field == "presupuesto" and name is None:
+            QMessageBox.information(self, TOOL_LABEL, "Este expediente no tiene un presupuesto independiente.")
+            return
         if not isinstance(name, str) or Path(name).name != name or Path(name).suffix.casefold() != ".odt":
             QMessageBox.critical(self, TOOL_LABEL, "El nombre del documento guardado no es válido.")
             return
+        document_folder = record.get("carpeta_documentos")
+        if document_folder is not None:
+            if (not isinstance(document_folder, str) or not Path(document_folder).is_absolute()
+                    or (record.get("documentos_directos") is not True
+                        and Path(document_folder).name != folder.name)):
+                QMessageBox.critical(self, TOOL_LABEL, "La carpeta de documentos guardada no es válida.")
+                return
+            folder = Path(document_folder)
         path = folder / name
         if not path.is_file() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
             QMessageBox.critical(self, TOOL_LABEL, f"No se ha podido abrir el documento:\n{path}")

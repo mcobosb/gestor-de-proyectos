@@ -101,18 +101,95 @@ se muestra un aviso al abrir esos proyectos. Instala solo módulos de confianza.
 En **Utilidades → Documentación SDA** puedes preparar el documento técnico de
 licitación de un contrato específico sin abrir un presupuesto. Completa los
 datos del contrato, selecciona las cantidades de la tarifa y revisa el IVA,
-las prórrogas, modificaciones y mejoras. La tarifa incluida corresponde a la
-fuente trasladada de la aplicación SDA; comprueba siempre su vigencia. Puedes
-seleccionar otra tarifa CSV separada por punto y coma, con identificadores
-únicos en `id` y una columna cuyo nombre empiece por `precio`.
+las prórrogas, modificaciones y mejoras. Al abrir la utilidad por primera vez,
+selecciona la biblioteca externa SDA. Contiene las carpetas **Datos**,
+**Historial** y **Plantilla**. En **Datos** están `tarifa.csv`,
+`categorias_sda.csv`, `delegaciones.txt` y `datos_facturacion.json`; en
+**Plantilla**, `plantilla.odt`; y en **Historial**, una carpeta con los datos
+completos de cada expediente. Si la biblioteca anterior tenía los recursos en su raíz, se
+trasladan a estas carpetas sin sobrescribir archivos. La elección se recuerda.
+Estos archivos no se incluyen en el instalador; conserva y proporciona
+la biblioteca cuando instales la utilidad en otro equipo. La tarifa CSV usa
+punto y coma, identificadores únicos en `id` y una columna cuyo nombre empiece
+por `precio`; comprueba siempre su vigencia.
+La carpeta **Datos** también contiene `datos_facturacion.json`, con la oficina
+contable, el órgano gestor, la unidad tramitadora, el departamento no FACe y las
+direcciones de facturación. Usa **Datos de facturación…** para crearlo o
+editarlo; se vuelve a leer al generar cada expediente. Sin este archivo no se
+puede generar el documento. Al cambiar de biblioteca se usan los datos de la
+nueva carpeta. El departamento no FACe puede quedar vacío.
+Si actualizas una instalación anterior, sus recursos SDA pueden permanecer en
+la carpeta de instalación. Para retirarlos, copia primero cualquier cambio
+que quieras conservar a la biblioteca externa y comprueba la copia; el
+instalador no elimina automáticamente esos archivos antiguos.
 
-Elige una carpeta de destino y pulsa **Generar documento**. Se crea una carpeta
-por expediente con el ODT editable y `datos.json`; si ya existe, se añade una
-versión sin sobrescribirla. La pestaña **Historial** busca en esa carpeta y
-permite abrir el ODT o recuperar los datos. Al recuperarlos se utiliza la tarifa
-seleccionada y se advierte si han cambiado sus líneas o precios. Los importes de cada
-línea se redondean a céntimos antes de calcular el IVA; el valor estimado suma
-prórrogas, modificaciones y mejoras a la base sin IVA.
+En **Datos del contrato**, introduce el número y el texto de cada aplicación
+presupuestaria y usa **Añadir** para incorporar más. El nombre del expediente
+aparece bajo el título del documento. Los apartados de requisitos, ofertas,
+características, mejoras, costes y otra documentación técnica son opcionales.
+El encabezado de características comunes de los lotes solo se incluye si se
+rellenan las características de cada elemento o lote.
+En los textos del formulario, `{{categoría-SDA}}` se sustituye por la categoría
+seleccionada. Los valores insertados en el documento se convierten en texto
+editable sin sombreado de campo; cambiar uno después no modifica las demás
+apariciones. El importe base sin IVA se destaca en negrita.
+Para la categoría de servicios de laboratorio se propone un texto editable de
+entrega al técnico responsable; en las demás categorías se utiliza el lugar
+indicado por el usuario.
+La acreditación de la
+competencia municipal se incluye en la tabla del documento: adapta su texto
+general al expediente y comprueba la vigencia y aplicabilidad de sus referencias
+jurídicas antes de utilizarlo. El texto introducido en el formulario sustituye
+el de esa fila de la plantilla al generar.
+
+Con **Editar plantilla** puedes abrir la plantilla de la biblioteca en el editor
+ODT asociado. **Seleccionar plantilla** permite usar otra plantilla ODT de la
+carpeta **Plantilla** de la biblioteca; la elección se recuerda. Al modificarla, conserva los campos
+de usuario y la fila de aplicación presupuestaria para que la generación pueda
+localizar los datos. Las plantillas anteriores con marcadores se adaptan al
+generar sin modificarlas. La plantilla de la biblioteca incluye la fila de
+acreditación y el pie con «Pág. X de Y».
+
+En **Tarifa y presupuesto**, la tabla muestra el ensayo, el precio, la cantidad
+y el importe; la búsqueda también consulta el resto de datos. Con **Carpeta de
+biblioteca** se elige otra biblioteca externa completa. **Editar biblioteca de
+ensayos** permite consultar y modificar las descripciones de su CSV. La columna
+`descripcion` también puede editarse directamente en el
+CSV. Los textos iniciales son básicos y reproducen las metodologías de la
+fuente: revisa las descripciones y la vigencia de las normas antes de usarlas.
+
+Elige la carpeta para **Documentos y presupuestos**; se recuerda y puedes
+cambiarla al generar. Al pulsar **Generar documento**, puedes revisar los
+nombres propuestos y elegir la carpeta de los documentos. Por
+defecto se proponen `GEX<año><número> - Documento tecnico licitacion SDA.odt`
+y `GEX<año><número> - Presupuesto SDA.odt`. Los dos ODT se guardan directamente
+en la carpeta elegida; `datos.json` queda en una subcarpeta de **Historial**
+identificada por expediente, asunto y fecha de generación (`AAAA-MM-DD`).
+Las carpetas anteriores conservan sus nombres.
+El documento SDA muestra el total sin IVA en cifra y en letra, sin el desglose
+del presupuesto. El presupuesto con IVA se mantiene en su apartado de la
+plantilla; el presupuesto independiente recoge también el valor estimado.
+El presupuesto incorpora el logotipo de la cabecera de la plantilla SDA
+seleccionada y una línea horizontal.
+Cada partida del presupuesto independiente presenta su
+descripción, metodología, cantidad, precio e importe con el formato de los
+informes económicos. Los registros de datos se versionan. Si un documento ya
+existe, puedes confirmar su sobrescritura; los expedientes anteriores que
+apunten al mismo archivo abrirán la nueva versión.
+
+La pestaña **Historial** busca los expedientes de la biblioteca y abre los documentos desde
+la ubicación guardada para cada expediente, aunque se cambie la carpeta de
+documentos para generaciones posteriores. Si se mueve esa carpeta, habrá que
+restablecerla para abrir sus documentos. Los expedientes de la carpeta de datos
+anterior se copian al historial de la biblioteca sin borrar los originales ni
+duplicar los documentos generados; sus enlaces siguen apuntando a la ubicación
+original. Los expedientes que la biblioteca anterior guardaba en **Datos** se
+trasladan a **Historial**. Si un índice antiguo no tiene su expediente, se
+conserva y se advierte para poder recuperarlo. Un historial vacío es válido.
+Al recuperar un expediente se utiliza la tarifa seleccionada y se advierte
+si han cambiado sus líneas o precios. Los importes de cada línea se redondean
+a céntimos antes de calcular el IVA; el valor estimado suma prórrogas,
+modificaciones y mejoras a la base sin IVA.
 
 El idioma se puede cambiar desde **Archivo → Configuración… → Idioma**.
 Están disponibles español, inglés y francés. La preferencia se guarda en el
