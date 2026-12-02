@@ -4,6 +4,10 @@ Aplicación de escritorio para Windows que permite trabajar con presupuestos
 FIEBDC-3 (BC3), editar mediciones y descomposiciones, planificar obras y gestionar
 certificaciones mensuales.
 
+## Versión 2.4.0 — 02/12/2026
+
+Se actualizan la versión de la aplicación y el instalador de Windows a 2.4.0.
+
 ## Versión 2.3.0 — 27/11/2026
 
 El instalador incorpora Aseguramiento de la calidad en la instalación completa
@@ -591,7 +595,7 @@ Esperamos que os sea muy útil. ¡Esto es solo el comienzo!
 ## Instalación y arranque
 
 En Windows se puede crear e instalar una versión compilada con Nuitka. Una vez
-generado, el instalador `GestorDeProyectos-Setup-2.3.0.exe` no requiere Python.
+generado, el instalador `GestorDeProyectos-Setup-2.4.0.exe` no requiere Python.
 Incluye los componentes necesarios, pero no los archivos fuente `.py`. La
 compilación Nuitka dificulta recuperar el código, aunque no puede impedir
 completamente la ingeniería inversa.
@@ -1045,7 +1049,7 @@ El script exige los recursos indicados en su lista de comprobación, incluidos
 estos dos archivos no están versionados y deben aportarse antes de compilar.
 La carpeta `plantillas` puede contener plantillas propias o estar vacía.
 
-El instalador generado aparece en `dist\GestorDeProyectos-Setup-2.3.0.exe`.
+El instalador generado aparece en `dist\GestorDeProyectos-Setup-2.4.0.exe`.
 Permite instalar los módulos opcionales ofrecidos o una selección personalizada.
 El programa base incluye Motor BIM, Estructura documental y los catálogos de
 **Consultas**. Aseguramiento de la calidad se incluye en la instalación

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.0 — 2026-12-02
+
+- Actualizadas la versión de la aplicación y la del instalador de Windows.
+
 ## 2.3.0 — 2026-11-27
 
 - **Estructura documental.** Añadidos el reportaje fotográfico en blanco y una
