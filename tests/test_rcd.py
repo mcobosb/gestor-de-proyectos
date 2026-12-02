@@ -16,7 +16,7 @@ from pypdf import PdfReader
 from bc3_gui import APPLICATION_VERSION, MeasurementLine, ProjectItem
 from budget_project import chapter_title_for
 from budget_reports import ReportSettings
-from tools.rcd import (
+from tools.redaccion.rcd import (
     GROUPS, HEADERS, INPUTS, WASTES, DemolitionMeasurement,
     RCD_BUDGET_SOURCE, RcdState, TRANSPORT_PREFIX, TRANSPORT_REVIEW, calculate,
     demolition_measurements, detect_waste_items, detect_wastes, initial_state, number, synchronize_budget,
@@ -56,7 +56,7 @@ class RcdApp(SimpleNamespace):
 
 class RcdCalculationTests(unittest.TestCase):
     def test_bcca_links_preselect_only_exact_unambiguous_non_conflicting_residues(self):
-        from tools.rcd.ler_catalog import match_rows
+        from tools.redaccion.rcd.ler_catalog import match_rows
 
         unique = ProjectItem("01upp00030", "01#", "m²", "Retirada de pavimento existente")
         ambiguous = ProjectItem("01QIF00001N", "01#", "m²", "Desmontaje de cubierta existente")
@@ -293,7 +293,7 @@ class RcdReportTests(unittest.TestCase):
         """Respeta los marcadores de la plantilla del estudio de residuos."""
         from tests._report_template import write_report_template
         from odt_reports import _tag
-        from tools.rcd.document import FOOTER_TITLE
+        from tools.redaccion.rcd.document import FOOTER_TITLE
 
         base = write_report_template(self.folder / "base.odt")
         template = self.folder / "pie-mayusculas.odt"
@@ -446,7 +446,7 @@ class RcdReportTests(unittest.TestCase):
 
     def test_edited_library_is_used_and_missing_tables_cannot_be_silently_removed(self):
         from tools._library_editor import _signature, read_markdown, write_markdown
-        from tools.rcd import document as study
+        from tools.redaccion.rcd import document as study
 
         library = self.folder / "library.zip"
         shutil.copyfile(study.LIBRARY_PATH, library)
@@ -469,7 +469,7 @@ class RcdReportTests(unittest.TestCase):
                     self.assertFalse(target.exists())
 
     def test_territory_follows_configured_municipalities_not_location_text(self):
-        from tools.rcd.document import study_blocks
+        from tools.redaccion.rcd.document import study_blocks
 
         settings = ReportSettings(location="Lucena", municipality_codes=["280796"], currency="USD")
         blocks = study_blocks(example_state(), "Proyecto", settings)
@@ -484,7 +484,7 @@ class RcdReportTests(unittest.TestCase):
     def test_currency_warning_is_not_duplicated_when_library_includes_marker(self):
         """Warn once for non-euro projects, whether or not a library supplies the marker."""
         from tools._library_editor import _signature, read_markdown, write_markdown
-        from tools.rcd import document as study
+        from tools.redaccion.rcd import document as study
 
         library = self.folder / "library.zip"
         shutil.copyfile(study.LIBRARY_PATH, library)
@@ -499,7 +499,7 @@ class RcdReportTests(unittest.TestCase):
                     self.assertEqual(text.count("No se realiza conversión de divisas"), count)
 
     def test_complete_study_has_reference_normative_without_pending_markers(self):
-        from tools.rcd.document import study_blocks
+        from tools.redaccion.rcd.document import study_blocks
 
         blocks = study_blocks(example_state(), "Proyecto", ReportSettings())
         text = " ".join(block[1] for block in blocks if isinstance(block, tuple))
@@ -568,7 +568,7 @@ class RcdWindowTests(unittest.TestCase):
         window = self.open()
         self.assertEqual(window.variables["surface"].get(), "")
         self.assertEqual(window.variables["earth_volume"].get(), "10.0")
-        with patch("tools.rcd.messagebox.showerror") as error:
+        with patch("tools.redaccion.rcd.messagebox.showerror") as error:
             window.accept_inputs()
             error.assert_called_once()
             self.assertFalse(hasattr(window, "tree"))
@@ -749,7 +749,7 @@ class RcdWindowTests(unittest.TestCase):
         self.accept(window)
         previous = self.app._project_payload()
         window.data.inputs["budget"] = 0
-        with patch("tools.rcd.messagebox.showerror") as error, patch.object(self.app, "save_project") as save:
+        with patch("tools.redaccion.rcd.messagebox.showerror") as error, patch.object(self.app, "save_project") as save:
             window.save()
             error.assert_called_once()
             save.assert_not_called()
@@ -776,8 +776,8 @@ class RcdWindowTests(unittest.TestCase):
             self.app.report_settings.output_format = output
             path = self.folder / f"report.{output}"
             with (
-                patch("tools.rcd.filedialog.asksaveasfilename", return_value=str(path)),
-                patch("tools.rcd.os.startfile") as open_file,
+                patch("tools.redaccion.rcd.filedialog.asksaveasfilename", return_value=str(path)),
+                patch("tools.redaccion.rcd.os.startfile") as open_file,
             ):
                 window.generate_report()
                 open_file.assert_called_once_with(str(path))
@@ -796,9 +796,9 @@ class RcdWindowTests(unittest.TestCase):
             self.assertEqual(window.data.to_dict(), original)
             old = path.read_bytes()
             with (
-                patch("tools.rcd.filedialog.asksaveasfilename", return_value=str(path)),
-                patch("tools.rcd.write_report", side_effect=ValueError("Plantilla no válida")),
-                patch("tools.rcd.messagebox.showerror") as error,
+                patch("tools.redaccion.rcd.filedialog.asksaveasfilename", return_value=str(path)),
+                patch("tools.redaccion.rcd.write_report", side_effect=ValueError("Plantilla no válida")),
+                patch("tools.redaccion.rcd.messagebox.showerror") as error,
             ):
                 window.generate_report()
                 error.assert_called_once()
@@ -807,7 +807,7 @@ class RcdWindowTests(unittest.TestCase):
 
     def test_manual_documentation_is_on_first_screen_and_library_editor_guards(self):
         from tools._library_editor import _signature, read_markdown, write_markdown
-        from tools.rcd import document as study
+        from tools.redaccion.rcd import document as study
 
         library = self.folder / "library.zip"
         shutil.copyfile(study.LIBRARY_PATH, library)
@@ -845,8 +845,8 @@ class RcdWindowTests(unittest.TestCase):
             self.assertIn("Revisión RCD visible", dict(study.load_documents(library))[member])
             editor.dirty = True
             with (
-                patch("tools.rcd.messagebox.showerror") as error,
-                patch("tools.rcd.filedialog.asksaveasfilename") as choose,
+                patch("tools.redaccion.rcd.messagebox.showerror") as error,
+                patch("tools.redaccion.rcd.filedialog.asksaveasfilename") as choose,
             ):
                 window.generate_report()
             error.assert_called_once()
@@ -898,12 +898,12 @@ class RcdWindowTests(unittest.TestCase):
                       widget.cget("text") == "Llevar mediciones de demolición a transporte a vertedero")
         button.invoke()
         dialog = next(child for child in window.winfo_children() if isinstance(child, DemolitionDialog))
-        with patch("tools.rcd.messagebox.showerror") as error:
+        with patch("tools.redaccion.rcd.messagebox.showerror") as error:
             dialog.apply()
             error.assert_called_once()
         self.assertEqual(len(self.app.budget_items), 4)
         dialog.edits[0][1].set("0,2")
-        with patch("tools.rcd.messagebox.showwarning") as warning:
+        with patch("tools.redaccion.rcd.messagebox.showwarning") as warning:
             dialog.apply()
             self.assertIn("REVISIÓN PENDIENTE", warning.call_args.args[1])
         target = next(item for item in self.app.budget_items if item.code == "RCD-TRANS")
@@ -1009,7 +1009,7 @@ class RcdWindowTests(unittest.TestCase):
     def test_demolition_review_no_candidates_or_multiple_targets(self):
         window = self.open()
         self.app.budget_items = [self.app.budget_items[0]]
-        with patch("tools.rcd.messagebox.showinfo") as info:
+        with patch("tools.redaccion.rcd.messagebox.showinfo") as info:
             window.review_demolition()
             info.assert_called_once()
         set_items(self.app)
@@ -1021,7 +1021,7 @@ class RcdWindowTests(unittest.TestCase):
         window.review_demolition()
         dialog = next(child for child in window.winfo_children() if isinstance(child, DemolitionDialog))
         self.assertEqual(dialog.target_choice.current(), -1)
-        with patch("tools.rcd.messagebox.showerror") as error:
+        with patch("tools.redaccion.rcd.messagebox.showerror") as error:
             dialog.apply()
             error.assert_called_once()
         dialog.destroy()

@@ -14,7 +14,7 @@ from pypdf import PdfReader
 from budget_reports import ReportSettings
 from report_layout import replace_footer_fields, replace_template_fields
 from tests._report_template import write_report_template
-from tools.pptp.document import number_headings, write_document
+from tools.redaccion.pptp.document import number_headings, write_document
 
 
 TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"

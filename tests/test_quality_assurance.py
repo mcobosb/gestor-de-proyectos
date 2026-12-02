@@ -16,14 +16,14 @@ from budget_project import build_project_payload, decode_project_payload
 from budget_qt_window import BudgetMainWindow
 from odt_reports import _tag
 from tools._library_history import read_revisions
-from tools.quality_assurance.catalog import correct_legacy_slip_criteria, get_catalog_entry, load_catalog
-from tools.quality_assurance.document import (
+from tools.redaccion.quality_assurance.catalog import correct_legacy_slip_criteria, get_catalog_entry, load_catalog
+from tools.redaccion.quality_assurance.document import (
     LIBRARY_PATH, _control_details, _generic_control_details, _matrix_rows, write_document,
 )
-from tools.quality_assurance.plan import (
+from tools.redaccion.quality_assurance.plan import (
     SOURCE, TRIALS, applicable_trials, insert_budget, quantity_proposal, suggested_quantity, unit_snapshot,
 )
-from tools.quality_assurance.pricing import estimate_empty_price, price_candidates, price_catalog
+from tools.redaccion.quality_assurance.pricing import estimate_empty_price, price_candidates, price_catalog
 
 
 class QualityAssuranceTests(unittest.TestCase):
@@ -33,7 +33,7 @@ class QualityAssuranceTests(unittest.TestCase):
         """Respeta los marcadores de la plantilla del plan de calidad."""
         from tests._report_template import write_report_template
         from budget_reports import ReportSettings
-        from tools.quality_assurance.document import FOOTER, _write_odt, _write_pdf
+        from tools.redaccion.quality_assurance.document import FOOTER, _write_odt, _write_pdf
 
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -217,7 +217,7 @@ class QualityAssuranceTests(unittest.TestCase):
 
     def test_legacy_slip_review_requires_confirmation_after_correction(self):
         """Una revisión guardada con la clasificación antigua se debe confirmar de nuevo."""
-        from tools.quality_assurance.qt_window import QualityWindow
+        from tools.redaccion.quality_assurance.qt_window import QualityWindow
 
         old = ("• Clase 1 (Rd ≤ 15): zonas interiores secas.\n"
                "• Clase 2 (15 < Rd ≤ 35): interiores húmedos.\n"
@@ -315,7 +315,7 @@ class QualityAssuranceTests(unittest.TestCase):
 
     def test_unchecked_quantities_and_concrete_basis_are_persisted(self):
         """Calcula filas no marcadas e invalida la revisión si cambia el espesor."""
-        from tools.quality_assurance.qt_window import QualityWindow
+        from tools.redaccion.quality_assurance.qt_window import QualityWindow
 
         qt = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as folder, patch(
@@ -369,7 +369,7 @@ class QualityAssuranceTests(unittest.TestCase):
 
     def test_partial_control_review_warns_about_overlap(self):
         """Conserva el PAC y pide revisar el posible solapamiento de sus precios."""
-        from tools.quality_assurance.qt_window import QualityWindow
+        from tools.redaccion.quality_assurance.qt_window import QualityWindow
 
         qt = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as folder, patch(
@@ -415,7 +415,7 @@ class QualityAssuranceTests(unittest.TestCase):
 
     def test_recalculate_saved_rows_and_changed_measurement(self):
         """Recalcula lo interpretable y marca como provisional el valor desconocido."""
-        from tools.quality_assurance.qt_window import QualityWindow
+        from tools.redaccion.quality_assurance.qt_window import QualityWindow
 
         qt = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as folder, patch(
@@ -542,9 +542,9 @@ class QualityAssuranceTests(unittest.TestCase):
         with TemporaryDirectory() as folder, patch(
             "budget_qt_window.user_data_directory", return_value=Path(folder)
         ), patch("budget_qt_window.apply_theme"), patch(
-            "tools.quality_assurance.qt_window.QInputDialog.getText", return_value=("18ALF00010", True)
+            "tools.redaccion.quality_assurance.qt_window.QInputDialog.getText", return_value=("18ALF00010", True)
         ), patch(
-            "tools.quality_assurance.qt_window.QInputDialog.getItem",
+            "tools.redaccion.quality_assurance.qt_window.QInputDialog.getItem",
             return_value=("18ALF00010 — Análisis granulométrico de suelos — 44 €/ud (BCCA 2023)", True)
         ), patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question:
             window = BudgetMainWindow()
@@ -589,7 +589,7 @@ class QualityAssuranceTests(unittest.TestCase):
 
     def test_estimates_only_for_known_unedited_empty_prices(self):
         """No extrapola precios a controles desconocidos, modificados o en otra moneda."""
-        from tools.quality_assurance.plan import TRIALS
+        from tools.redaccion.quality_assurance.plan import TRIALS
 
         row = {"trial": "concrete", "name": TRIALS["concrete"].name, "price": ""}
         estimated = estimate_empty_price(row, "EUR")
@@ -725,7 +725,7 @@ class QualityAssuranceTests(unittest.TestCase):
 
     def test_saved_review_gains_estimate_only_before_insertion(self):
         """Pide confirmar de nuevo las revisiones antiguas y respeta precios editados."""
-        from tools.quality_assurance.qt_window import QualityWindow
+        from tools.redaccion.quality_assurance.qt_window import QualityWindow
 
         qt = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as folder, patch(
@@ -781,7 +781,7 @@ class QualityAssuranceTests(unittest.TestCase):
                 self.assertTrue(tool.export_button.isEnabled())
                 for kind in ("odt", "pdf"):
                     target = Path(folder) / f"pac.{kind}"
-                    with patch("tools.quality_assurance.qt_window.get_document_save_path",
+                    with patch("tools.redaccion.quality_assurance.qt_window.get_document_save_path",
                                return_value=(target, kind)), patch.object(
                         QMessageBox, "question", return_value=QMessageBox.StandardButton.No
                     ):
@@ -840,7 +840,7 @@ class QualityAssuranceTests(unittest.TestCase):
                     target = Path(folder) / f"calidad.{output_format}"
                     answer = (QMessageBox.StandardButton.Yes if choice == "accept"
                               else QMessageBox.StandardButton.No)
-                    with patch("tools.quality_assurance.qt_window.get_document_save_path",
+                    with patch("tools.redaccion.quality_assurance.qt_window.get_document_save_path",
                                return_value=(target, output_format)), patch.object(
                         QMessageBox, "question", return_value=answer
                     ) as question:
@@ -896,7 +896,7 @@ class QualityAssuranceTests(unittest.TestCase):
                 excluded_name = tool.table.item(1, 2).text()
                 tool.review()
                 target = Path(folder) / "calidad.odt"
-                with patch("tools.quality_assurance.qt_window.get_document_save_path",
+                with patch("tools.redaccion.quality_assurance.qt_window.get_document_save_path",
                            return_value=(target, "odt")):
                     tool.export()
                 message = information.call_args.args[2]
@@ -920,7 +920,7 @@ class QualityAssuranceTests(unittest.TestCase):
                 restored = decode_project_payload(build_project_payload(window), Path(folder) / "proyecto.json",
                                                   window.report_settings)
                 self.assertEqual(len([item for item in restored.items if item.source == SOURCE]), 2)
-                with patch("tools.quality_assurance.qt_window.get_document_save_path",
+                with patch("tools.redaccion.quality_assurance.qt_window.get_document_save_path",
                            return_value=(target, "odt")):
                     tool.export()
                 with ZipFile(target) as archive:
@@ -958,9 +958,9 @@ class QualityAssuranceTests(unittest.TestCase):
                         raise OSError("Disco no disponible")
                     return write_document(*args)
 
-                with patch("tools.quality_assurance.qt_window.get_document_save_path",
+                with patch("tools.redaccion.quality_assurance.qt_window.get_document_save_path",
                            return_value=(target, "odt")), patch(
-                    "tools.quality_assurance.qt_window.write_document", side_effect=write_once
+                    "tools.redaccion.quality_assurance.qt_window.write_document", side_effect=write_once
                 ):
                     tool.export()
                 self.assertTrue(any(item.source == SOURCE for item in window.budget_items))

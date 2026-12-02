@@ -14,13 +14,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
-from tools.safety_health import restore_project_state, serialize_state
-from tools.safety_health.care_centers import (
+from tools.redaccion.safety_health import restore_project_state, serialize_state
+from tools.redaccion.safety_health.care_centers import (
     format_centers, geonames_municipality_points, load_sicess, municipality_key,
     rcd_municipality_points, restore_sicess_centers,
 )
-from tools.safety_health.care_centers_qt import SicessCentersTab
-from tools.safety_health.qt_window import CareCentersEditorQt
+from tools.redaccion.safety_health.care_centers_qt import SicessCentersTab
+from tools.redaccion.safety_health.qt_window import CareCentersEditorQt
 
 
 class CareCentersTests(unittest.TestCase):
@@ -210,8 +210,8 @@ class CareCentersEditorTests(unittest.TestCase):
             )
             self.assertEqual(len(geonames_municipality_points(geonames)), 1)
             owner = Owner(path)
-            with patch("tools.safety_health.care_centers_qt.CATALOG_PATH", catalog), patch(
-                "tools.safety_health.care_centers_qt.GEONAMES_PATH", geonames
+            with patch("tools.redaccion.safety_health.care_centers_qt.CATALOG_PATH", catalog), patch(
+                "tools.redaccion.safety_health.care_centers_qt.GEONAMES_PATH", geonames
             ):
                 tab = SicessCentersTab(owner)
                 self.assertEqual([tab.table.item(i, 1).text() for i in range(4)],

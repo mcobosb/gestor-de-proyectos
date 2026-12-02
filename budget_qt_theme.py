@@ -90,6 +90,10 @@ _TOOL_ICON_RULES = {
         "user-trash",
         QStyle.StandardPixmap.SP_TrashIcon,
     ),
+    "sda": (
+        "x-office-document",
+        QStyle.StandardPixmap.SP_FileDialogContentsView,
+    ),
     "safety_health": (
         "security-high",
         QStyle.StandardPixmap.SP_MessageBoxWarning,

@@ -138,7 +138,7 @@ def document_save_initial_path(
     project = getattr(app, "project_path", None)
     if project is None:
         return initial_path
-    from tools.document_structure.generation import (
+    from tools.redaccion.document_structure.generation import (
         suggested_document_directory, suggested_tool_annex_path,
     )
 

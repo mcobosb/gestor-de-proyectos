@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from tools.pptp import DOCS_ROOT, LIBRARY_PATH
-from tools.pptp.document import REGULATION_PATTERN, load_regulations
-from tools.pptp.library import ZipLibrary
-from tools.pptp.une_library import classified_markdown, import_une, read_une_csv
+from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH
+from tools.redaccion.pptp.document import REGULATION_PATTERN, load_regulations
+from tools.redaccion.pptp.library import ZipLibrary
+from tools.redaccion.pptp.une_library import classified_markdown, import_une, read_une_csv
 
 
 class UneLibraryTests(unittest.TestCase):
@@ -136,7 +136,7 @@ class UneLibraryTests(unittest.TestCase):
         library = ZipLibrary(LIBRARY_PATH, DOCS_ROOT)
         candidates = load_regulations(library, {"08OU1"})
         self.assertTrue(any(ref.id in references for ref in candidates))
-        from tools.pptp.document import latest_une_ids
+        from tools.redaccion.pptp.document import latest_une_ids
         self.assertEqual(
             {ref.id for ref in candidates if ref.id in references and ref.selected},
             latest_une_ids([ref for ref in candidates if ref.id in references]),
@@ -144,7 +144,7 @@ class UneLibraryTests(unittest.TestCase):
 
     def test_preselection_uses_publication_dates_and_ignores_parts(self):
         """Una familia conserva solo la publicación más reciente, incluidas variantes de versión."""
-        from tools.pptp.document import Regulation, latest_une_ids
+        from tools.redaccion.pptp.document import Regulation, latest_une_ids
         refs = [
             Regulation("A", ["01"], "revision", "Revisar", "* UNE-EN 1234-1:2024. Titulo.",
                        une_code="UNE-EN 1234-1:2024", publication_date="2024-01-01"),

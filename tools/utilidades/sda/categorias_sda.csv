@@ -1,0 +1,45 @@
+tipo;expediente;categoria;cpvs
+Suministros;SU-19/22;1.- Áridos y pequeño material de construcción;44100000-1 Materiales de construcción y elementos afines
+Suministros;SU-19/22;2.- Ferralla;14710000-8 Hierro
+Suministros;SU-19/22;3.- Hormigón;44114000-2 Hormigón
+Suministros;SU-19/22;4.- Saneamiento, abastecimiento y canalización eléctrica.;44115210-4 Materiales de fontanería
+Suministros;SU-19/22;5.- Fundición y mobiliario;34928400-2 Mobiliario urbano | 44316500-3 Artículos de forja
+Suministros;SU-19/22;6.- Pinturas;44800000-8 Pinturas, barnices y mástiques
+Suministros;SU-19/22;7.- Ferretería, herramientas y utillaje.;18140000-2 Accesorios de ropa de trabajo | 18800000-7 Calzado | 34928471-0 Materiales de señalización | 43300000-6 Maquinaria y equipo de construcción | 44316400-2 Artículos de ferretería | 44510000-8 Herramientas
+Suministros;SU-19/22;8.- Casetas;44211100-3 Edificios prefabricados modulares
+Suministros;SU-19/22;9.- Carteles de obra;22462000-6 Material de publicidad
+Suministros;SU-19/22;10.- Repuestos de vehículos.;09211000-1 Aceites lubricantes y agentes lubricantes | 34300000-0 Partes y accesorios para vehículos y sus motores
+Suministros;SU-19/22;11.- Utillaje de jardinería;16160000-4 Equipo diverso para jardinería
+Suministros;SU-19/22;12.- Abonos y productos agroquímicos.;24400000-8 Abonos y compuestos nitrogenados
+Suministros;SU-19/22;13.- Productos de limpieza.;39224000-8 Escobas y cepillos y otros artículos de diversos tipos | 39800000-0 Productos de limpieza y pulido
+Suministros;SU-19/22;14.- Juegos infantiles.;33682000-4 Baldosas de caucho | 37410000-5 Equipos para deportes al aire libre | 37535100-8 Columpios | 37535200-9 Equipamiento para terrenos de juego
+Suministros;SU-19/22;15.- Material eléctrico;31680000-6 Materiales y accesorios eléctricos | 31700000-3 Material electrónico, electromecánico y electrotécnico
+Suministros;SU-19/22;16.- Asfalto;44113600-1 Betún y asfalto
+Suministros;SU-19/22;17.- Máquina elevadora y generadores en alquiler.;31121000-0 Grupos electrógenos | 34142100-5 Camiones con plataforma elevadora
+Suministros;SU-19/22;18.- Material deportivo y repuestos.;37400000-2 Artículos y material deportivo.
+Suministros;SU-19/22;19.- Ropa deportiva.;18412000-0 Ropa deportiva
+Suministros;SU-19/22;20.- Material botiquín.;33140000-3 Material médico fungible
+Suministros;SU-19/22;21.- Trofeos.;39298700-4 Trofeos
+Suministros;SU-19/22;22.- Consumibles de impresión.;30124000-4 Partes accesorios de maquinas oficina | 30192110-5 Productos de tinta
+Suministros;SU-19/22;23.- Impresoras.;30232000-4 Periféricos
+Suministros;SU-19/22;24.- Paquetes de software.;48000000-8 Paquetes de software y sistemas de información
+Servicios;SE-32/22;1.- Servicios de electricidad;50232000-0 Servicios de mantenimiento de instalaciones de alumbrado público y semáforos | 50331000-4 Servicios de reparación y mantenimiento de líneas de telecomunicación. | 51110000-6 Servicios de instalación de equipo eléctrico | 51300000-5 Servicios de instalación de equipos de comunicaciones
+Servicios;SE-32/22;2.- Servicios de fontanería;50510000-3 Servicios de reparación y mantenimiento de bombas, válvulas y grifos | 50700000-2 Servicios de reparación y mantenimiento de equipos de edificios
+Servicios;SE-32/22;3.- Servicios de carpintería;44220000-8 Trabajos de ebanistería para la construcción | 44230000-1 Trabajos de carpintería para la construcción
+Servicios;SE-32/22;4.- Servicios de jardinería;77300000-3 Servicios hortícolas | 77310000-6 Servicios de plantación y mantenimiento de zonas verdes | 77311000-3 Servicios de mantenimiento de jardines y parques | 77340000-5 Poda de árboles y setos
+Servicios;SE-32/22;5.- Servicios de cerrajería-herrería;71550000-8 Servicios de herrería | 98395000-8 Servicios de cerrajería
+Servicios;SE-32/22;6.- Servicios de imprenta;79520000-5 Servicios de reprografía | 79800000-2 Servicios de impresión y servicios conexos
+Servicios;SE-32/22;7.- Servicios de transporte de viajeros;60130000-8 Servicios especiales de transporte de pasajeros por carretera | 60140000-1 Transporte no regular de pasajeros
+Servicios;SE-32/22;8.- Servicios de limpieza;90611000-3 Servicios de limpieza de calles | 90690000-0 Servicios de limpieza de pintadas | 90910000-9 Servicios de limpieza. | 90911200-8 Servicios de limpieza de edificios
+Servicios;SE-32/22;9.- Mantenimiento de software;72267000-4 Servicios de mantenimiento y reparación de software
+Servicios;SE-32/22;10.- Servicios de reparación de vehículos a motor;50110000-9 Servicios de reparación y mantenimiento de vehículos de motor y equipo asociado
+Servicios;SE-32/22;11.- Servicios de reparación de motores y pequeña maquinaria;50530000-9 Servicios de reparación y mantenimiento de maquinaria | 50532000-3 Servicios de reparación y mantenimiento de maquinaria eléctrica, aparatos y equipo asociado
+Servicios;SE-32/22;12.- Servicios de ambulancia;85143000-3 Servicios de ambulancia
+Servicios;SE-32/22;13.- Alquiler de vehículo industrial con conductor;60182000-7 Alquiler de vehículos industriales con conductor
+Servicios;SE-32/22;14.- Seguros;66510000-8 Servicios de seguros
+Servicios;SE-32/24;1.- Organización de eventos.;79952000-2 Servicios de eventos
+Servicios;SE-32/24;2.- Servicios de laboratorio.;71900000-7 Servicios de laboratorio.
+Servicios;SE-32/24;3.- Servicios de retirada de amianto.;90650000-8 Servicio de retirada de amianto.
+Obras;OB-06/24;1.- Instalación de fontanería y saneamiento;45231300-8 Trabajos de construcción de tuberías para agua y aguas residuales
+Obras;OB-06/24;2.- Instalación eléctrica;45231400-9 Trabajos de construcción de líneas de conducción eléctrica
+Obras;OB-06/24;3.- Alquiler de maquinaria y equipo de construcción y de ingeniería civil, con maquinista;45500000-2 Alquiler de maquinaria y equipo de construcción y de ingeniería civil con maquinista

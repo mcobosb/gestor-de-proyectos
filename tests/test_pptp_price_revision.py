@@ -10,12 +10,12 @@ from zipfile import ZipFile
 from pypdf import PdfReader
 
 from budget_reports import ReportSettings
-from tools.pptp import DOCS_ROOT, LIBRARY_PATH
-from tools.pptp.document import (
+from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH
+from tools.redaccion.pptp.document import (
     VARIABLES, Selection, compose, conditional_markdown, restore_state, substitute, write_document,
     duration_within_two_years, duration_price_revision, SHORT_DURATION_REASON,
 )
-from tools.pptp.library import ZipLibrary
+from tools.redaccion.pptp.library import ZipLibrary
 
 
 class PriceRevisionTests(unittest.TestCase):

@@ -129,6 +129,32 @@ class ToolDiscoveryTests(ToolTestCase):
         self.assertEqual(errors, [])
         self.assertEqual([tool.name for tool in loaded], ["z_first", "package_tool", "a_last"])
 
+    def test_discovers_category_directories_and_legacy_plugins(self):
+        """Asigna cada complemento a su carpeta y conserva los módulos antiguos."""
+        self.write_plugin("legacy")
+        for category in ("redaccion", "seguimiento", "utilidades"):
+            directory = self.directory / category
+            directory.mkdir()
+            (directory / f"{category}_tool.py").write_text(PLUGIN, encoding="utf-8")
+        loaded, errors = discover_tools(self.directory)
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            {tool.name: tool.category for tool in loaded},
+            {"legacy": "redaccion", **{f"{name}_tool": name for name in (
+                "redaccion", "seguimiento", "utilidades",
+            )}},
+        )
+
+    def test_duplicate_tool_names_are_reported(self):
+        """Impide que dos carpetas asignen acciones distintas al mismo nombre."""
+        self.write_plugin("extra")
+        category = self.directory / "seguimiento"
+        category.mkdir()
+        (category / "extra.py").write_text(PLUGIN, encoding="utf-8")
+        loaded, errors = discover_tools(self.directory)
+        self.assertEqual([tool.name for tool in loaded], ["extra"])
+        self.assertTrue(any("duplicado" in error for error in errors))
+
     def test_builtin_modules_are_moved_and_keep_their_order(self):
         """Justificación encabeza las herramientas y PPTP sigue a Planificación."""
         loaded, errors = discover_tools(ROOT / "tools")
@@ -136,7 +162,7 @@ class ToolDiscoveryTests(ToolTestCase):
         self.assertEqual(
             [tool.name for tool in loaded],
             [
-                "document_structure", "quality_assurance", "price_justification",
+                "document_structure", "quality_assurance", "price_justification", "sda",
                 "rcd", "safety_health", "planning", "pptp", "certifications",
                 "invoicing", "bim",
             ],
@@ -150,7 +176,10 @@ class ToolDiscoveryTests(ToolTestCase):
         for tool in loaded:
             self.assertFalse((ROOT / f"{tool.name}.py").exists())
             self.assertFalse((ROOT / "tools" / f"{tool.name}.py").exists())
-            self.assertTrue((ROOT / "tools" / tool.name / "__init__.py").is_file())
+            directory = ROOT / "tools"
+            if tool.name != "bim":
+                directory /= tool.category
+            self.assertTrue((directory / tool.name / "__init__.py").is_file())
 
     def test_package_loads_internal_scripts_and_resources(self):
         """Solo la entrada del paquete aparece en el menu, no sus auxiliares."""
@@ -187,13 +216,31 @@ class ToolDiscoveryTests(ToolTestCase):
             self.assertEqual(errors, [])
             self.assertEqual(loaded[0].label, label)
 
+    def test_category_cache_does_not_reuse_tools_from_another_directory(self):
+        """Al cambiar la instalación se cargan sus categorías y auxiliares propios."""
+        for folder, label in ((self.directory / "first", "Uno"), (self.directory / "second", "Dos")):
+            category = folder / "seguimiento"
+            package = category / "extra"
+            package.mkdir(parents=True)
+            (category / "__init__.py").write_text("", encoding="utf-8")
+            (package / "__init__.py").write_text(
+                'from .helper import TOOL_LABEL\n'
+                'def open_tool_qt(app):\n    """Entrada del paquete."""\n    pass\n',
+                encoding="utf-8",
+            )
+            (package / "helper.py").write_text(f'TOOL_LABEL = "{label}"', encoding="utf-8")
+            loaded, errors = discover_tools(folder)
+            self.assertEqual(errors, [])
+            self.assertEqual([(tool.label, tool.category) for tool in loaded], [(label, "seguimiento")])
+
     def test_shared_scheduling_does_not_require_planning_tool(self):
         """Certificaciones y PPTP conservan sus calculos al retirar Planificacion."""
         folder = self.directory / "tools"
         folder.mkdir()
-        for name in ("_shared", "certifications", "pptp"):
+        for category, name in (("", "_shared"), ("seguimiento", "certifications"), ("redaccion", "pptp")):
+            (folder / category).mkdir(exist_ok=True)
             shutil.copytree(
-                ROOT / "tools" / name, folder / name,
+                ROOT / "tools" / category / name, folder / category / name,
                 ignore=shutil.ignore_patterns("__pycache__"),
             )
         shutil.copyfile(ROOT / "tools" / "_library_markdown.py", folder / "_library_markdown.py")
@@ -203,19 +250,19 @@ class ToolDiscoveryTests(ToolTestCase):
         loaded, errors = discover_tools(folder)
         self.assertEqual(errors, [])
         self.assertEqual([tool.name for tool in loaded], ["pptp", "certifications"])
-        self.assertNotIn("tools.planning", sys.modules)
+        self.assertNotIn("tools.redaccion.planning", sys.modules)
         self.assertIn("tools._shared.scheduling", sys.modules)
 
     def test_tool_resources_resolve_inside_their_own_folder(self):
         """Los datos exclusivos no se buscan ya en la carpeta principal."""
         discover_tools(ROOT / "tools")
-        from tools.safety_health import RELATIONSHIP_PATH
-        from tools.pptp import DOCS_ROOT, LIBRARY_PATH
+        from tools.redaccion.safety_health import RELATIONSHIP_PATH
+        from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH
 
-        self.assertEqual(RELATIONSHIP_PATH.parent, ROOT / "tools" / "safety_health" / "datos")
+        self.assertEqual(RELATIONSHIP_PATH.parent, ROOT / "tools" / "redaccion" / "safety_health" / "datos")
         self.assertTrue(RELATIONSHIP_PATH.is_file())
-        self.assertEqual(LIBRARY_PATH, ROOT / "tools" / "pptp" / "BIBLIOTECA.zip")
-        self.assertEqual(DOCS_ROOT, ROOT / "tools" / "pptp" / "docs")
+        self.assertEqual(LIBRARY_PATH, ROOT / "tools" / "redaccion" / "pptp" / "BIBLIOTECA.zip")
+        self.assertEqual(DOCS_ROOT, ROOT / "tools" / "redaccion" / "pptp" / "docs")
 
     def test_removing_package_hides_it_even_when_imported(self):
         """Retirar una carpeta completa elimina su entrada en el siguiente arranque."""
@@ -230,16 +277,17 @@ class ToolDiscoveryTests(ToolTestCase):
 
     def test_pptp_uses_catalog_from_relocated_package(self):
         """Lee fichas sinteticas desde archivos de su propia carpeta."""
-        for name in ("_shared", "pptp"):
+        for category, name in (("", "_shared"), ("redaccion", "pptp")):
+            (self.directory / category).mkdir(exist_ok=True)
             shutil.copytree(
-                ROOT / "tools" / name, self.directory / name,
+                ROOT / "tools" / category / name, self.directory / category / name,
                 ignore=shutil.ignore_patterns("__pycache__"),
             )
         shutil.copyfile(
             ROOT / "tools" / "_library_markdown.py",
             self.directory / "_library_markdown.py",
         )
-        resources = self.directory / "pptp" / "archivos" / "UNI"
+        resources = self.directory / "redaccion" / "pptp" / "archivos" / "UNI"
         resources.mkdir(parents=True, exist_ok=True)
         (resources / "INDICE_FICHAS.md").write_text(
             "| 01TR | [Redes](01TR_REDES/REDES.md) | Revisar |",
@@ -253,8 +301,8 @@ class ToolDiscoveryTests(ToolTestCase):
         loaded, errors = discover_tools(self.directory)
         self.assertEqual(errors, [])
         self.assertEqual([tool.name for tool in loaded], ["pptp"])
-        package = sys.modules["tools.pptp"]
-        catalog = package.load_catalog(self.directory / "pptp" / "archivos")
+        package = sys.modules["tools.redaccion.pptp"]
+        catalog = package.load_catalog(self.directory / "redaccion" / "pptp" / "archivos")
         self.assertEqual(len(catalog), 1)
         self.assertEqual(catalog[0].code, "01TR")
 
@@ -290,11 +338,11 @@ class QtToolMenuTests(ToolTestCase):
         return app
 
     def tool_menu(self, app: BudgetMainWindow) -> QMenu:
-        """Devuelve el menú de herramientas de la ventana principal."""
+        """Devuelve el menú de redacción de la ventana principal."""
         for action in app.menuBar().actions():
-            if action.text() == "Herramientas" and action.menu() is not None:
+            if action.text() == "Redacción" and action.menu() is not None:
                 return action.menu()
-        self.fail("No se encontró el menú Herramientas.")
+        self.fail("No se encontró el menú Redacción.")
 
     def test_qt_menu_discovers_and_executes_plugin(self):
         """Muestra y ejecuta el hook Qt de un complemento descubierto."""
@@ -306,6 +354,22 @@ class QtToolMenuTests(ToolTestCase):
         self.assertEqual([action.text() for action in actions], ["Extra"])
         actions[0].trigger()
         self.assertTrue(app.extra_opened)
+
+    def test_qt_menu_uses_category_for_new_plugins(self):
+        """Las nuevas herramientas se abren desde el menú de su carpeta."""
+        for category in ("seguimiento", "utilidades"):
+            directory = self.directory / "tools" / category
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / f"{category}_tool.py").write_text(PLUGIN, encoding="utf-8")
+        app = self.make_app()
+        menus = {action.text(): action.menu() for action in app.menuBar().actions()}
+        for label in ("Seguimiento", "Utilidades"):
+            with self.subTest(menu=label):
+                app.extra_opened = False
+                actions = menus[label].actions()
+                self.assertEqual([action.text() for action in actions], ["Extra"])
+                actions[0].trigger()
+                self.assertTrue(app.extra_opened)
 
     def test_qt_menu_reports_plugin_open_errors(self):
         """Notifica un error de apertura del complemento sin romper el menú."""

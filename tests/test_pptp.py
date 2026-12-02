@@ -20,13 +20,13 @@ from pypdf import PdfReader
 
 from bc3_gui import ProjectItem
 from budget_reports import ReportSettings
-from tools.pptp.document import (
+from tools.redaccion.pptp.document import (
     PENDING_DURATION, VARIABLES, PRICE_VARIABLES, Selection, compose, initial_variables, load_catalog,
     load_regulations, planning_duration, propose, restore_state, safe_path,
     substitute, text_blocks, write_document,
 )
-from tools.pptp import DOCS_ROOT, LIBRARY_PATH
-from tools.pptp.library import ZipLibrary
+from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH
+from tools.redaccion.pptp.library import ZipLibrary
 
 
 def variables():
@@ -562,7 +562,7 @@ class PptpWindowTests(unittest.TestCase):
         archive = self.folder / "library.zip"
         shutil.copyfile(LIBRARY_PATH, archive)
         self.app.budget_items[0].code = "01TRA00001"
-        with patch("tools.pptp.LIBRARY_PATH", archive):
+        with patch("tools.redaccion.pptp.LIBRARY_PATH", archive):
             window = self.make_window()
             common = next(sheet for sheet in window.catalog if sheet.code == "01TRA")
             next(row for row in window.automatic if row.path == common.path).selected = False
@@ -623,7 +623,7 @@ class PptpWindowTests(unittest.TestCase):
         self.assertTrue(window.missing_plan)
         self.assertTrue(any("Realiza Herramientas" in child.cget("text")
                             for child in window.content.winfo_children() if isinstance(child, ttk.Label)))
-        with patch("tools.pptp.messagebox.showerror") as error:
+        with patch("tools.redaccion.pptp.messagebox.showerror") as error:
             window.accept()
         self.assertEqual(window.step, 0)
         self.assertIn("plazo_ejecucion", error.call_args.args[1])
@@ -713,8 +713,8 @@ class PptpWindowTests(unittest.TestCase):
         self.app.project_path = self.folder / "proyecto-une.json"
         self.app.report_settings.output_format = "pdf"
         target = self.folder / "PPTP-UNE.pdf"
-        with patch("tools.pptp.filedialog.asksaveasfilename", return_value=str(target)), \
-                patch("tools.pptp.messagebox.showinfo"):
+        with patch("tools.redaccion.pptp.filedialog.asksaveasfilename", return_value=str(target)), \
+                patch("tools.redaccion.pptp.messagebox.showinfo"):
             window.generate()
         saved = json.loads(self.app.project_path.read_text(encoding="utf-8"))
         self.assertIs(saved["pptp"]["regulations"][identifier], True)
@@ -739,8 +739,8 @@ class PptpWindowTests(unittest.TestCase):
         self.assertEqual(reopened.legal_tree.set(str(index), "selected"), "☑")
         reopened.legal_tree.selection_set(str(index))
         reopened.toggle_regulation(SimpleNamespace(keysym="space"))
-        with patch("tools.pptp.filedialog.asksaveasfilename", return_value=str(target)), \
-                patch("tools.pptp.messagebox.showinfo"):
+        with patch("tools.redaccion.pptp.filedialog.asksaveasfilename", return_value=str(target)), \
+                patch("tools.redaccion.pptp.messagebox.showinfo"):
             reopened.generate()
         saved = json.loads(self.app.project_path.read_text(encoding="utf-8"))
         self.assertIs(saved["pptp"]["regulations"][identifier], False)
@@ -755,14 +755,14 @@ class PptpWindowTests(unittest.TestCase):
         """El proyecto antiguo aplica una sola UNE por familia con revisión manual posterior."""
         window = self.make_window()
         self.next_steps(window)
-        from tools.pptp.document import Regulation
+        from tools.redaccion.pptp.document import Regulation
         references = [
             Regulation("OLD", ["01"], "revision", "Revisar", "* UNE-EN 1234-1:2020. Titulo.", False),
             Regulation("NEW", ["01"], "revision", "Revisar", "* UNE-EN 1234-2:2024. Titulo.", True),
             Regulation("LAW", ["*"], "candidata", "Revisar", "* Ley de prueba.", True),
         ]
         window.regulation_choices = {"OLD": True, "NEW": False, "LAW": False}
-        with patch("tools.pptp.load_regulations", return_value=references):
+        with patch("tools.redaccion.pptp.load_regulations", return_value=references):
             window.show_step()
             self.assertEqual(window.regulation_choices, {"OLD": False, "NEW": True, "LAW": False})
             self.assertEqual(window.legal_tree.set("1", "selected"), "☑")
@@ -799,8 +799,8 @@ class PptpWindowTests(unittest.TestCase):
         self.app.report_settings.output_format = "odt"
         self.app.project_path = self.folder / "proyecto.json"
         target = self.folder / "PPTP.odt"
-        with patch("tools.pptp.filedialog.asksaveasfilename", return_value=str(target)), \
-                patch("tools.pptp.messagebox.showinfo"):
+        with patch("tools.redaccion.pptp.filedialog.asksaveasfilename", return_value=str(target)), \
+                patch("tools.redaccion.pptp.messagebox.showinfo"):
             window.generate()
         saved = json.loads(self.app.project_path.read_text(encoding="utf-8"))
         self.assertTrue(target.is_file())
@@ -839,7 +839,7 @@ class PptpWindowTests(unittest.TestCase):
         """El primer paso avisa ante valores incorrectos y conserva los validos al volver."""
         window = self.make_window()
         window.toc_depth.set("7")
-        with patch("tools.pptp.messagebox.showerror") as error:
+        with patch("tools.redaccion.pptp.messagebox.showerror") as error:
             window.accept()
         self.assertEqual(window.step, 0)
         self.assertIn("índice", error.call_args.args[1])
@@ -858,18 +858,18 @@ class PptpWindowTests(unittest.TestCase):
         self.assertEqual(str(window.price_entries["JUSTIFICACION"]["state"]), "normal")
         window.variables["plazo_ejecucion"].set("36 meses")
         window.summary.insert("1.0", "Resumen")
-        with patch("tools.pptp.messagebox.showerror") as error:
+        with patch("tools.redaccion.pptp.messagebox.showerror") as error:
             window.accept()
         self.assertEqual(window.step, 0)
         self.assertIn("JUSTIFICACION_NO_APLICACION", error.call_args.args[1])
         window.price_revision.set(True)
         window.update_price_revision()
         self.assertEqual(str(window.price_entries["FORMULA_REVISION_PRECIOS"]["state"]), "normal")
-        with patch("tools.pptp.messagebox.showerror") as error:
+        with patch("tools.redaccion.pptp.messagebox.showerror") as error:
             window.accept()
         self.assertIn("FORMULA_REVISION_PRECIOS", error.call_args.args[1])
         window.variables["FORMULA_REVISION_PRECIOS"].set("Kt = 1")
-        with patch("tools.pptp.messagebox.showerror") as error:
+        with patch("tools.redaccion.pptp.messagebox.showerror") as error:
             window.accept()
         self.assertIn("JUSTIFICACION_APLICACION", error.call_args.args[1])
         window.variables["JUSTIFICACION_APLICACION"].set("Motivo contractual")
@@ -888,7 +888,7 @@ class PptpWindowTests(unittest.TestCase):
 
     def test_single_justification_precedes_formula_and_keeps_both_alternatives(self):
         """Show only one justification row, bound to the selected branch without losing edits."""
-        from tools.pptp.document import SHORT_DURATION_REASON
+        from tools.redaccion.pptp.document import SHORT_DURATION_REASON
 
         window = self.make_window()
         window.variables["plazo_ejecucion"].set("24 meses")
@@ -916,7 +916,7 @@ class PptpWindowTests(unittest.TestCase):
 
     def test_short_duration_proposes_reason_but_preserves_manual_revision(self):
         """React to edits without blocking or overriding the manually selected alternative."""
-        from tools.pptp.document import SHORT_DURATION_REASON
+        from tools.redaccion.pptp.document import SHORT_DURATION_REASON
 
         window = self.make_window()
         window.variables["JUSTIFICACION_NO_APLICACION"].set("motivo contractual")
@@ -943,7 +943,7 @@ class PptpWindowTests(unittest.TestCase):
         """Cancelar y cambiar de proyecto no deja datos ni ventanas de otro proyecto."""
         window = self.make_window()
         self.next_steps(window)
-        with patch("tools.pptp.filedialog.asksaveasfilename", return_value=""):
+        with patch("tools.redaccion.pptp.filedialog.asksaveasfilename", return_value=""):
             window.unmatched[0].selected = False
             window.generate()
         self.assertEqual(self.app.pptp_state, {})
@@ -965,15 +965,15 @@ class PptpWindowTests(unittest.TestCase):
         window.unmatched[0].selected = False
         target = self.folder / "PPTP.pdf"
         target.write_bytes(b"documento previo")
-        with patch("tools.pptp.filedialog.asksaveasfilename", return_value=str(target)), \
+        with patch("tools.redaccion.pptp.filedialog.asksaveasfilename", return_value=str(target)), \
                 patch.object(self.app, "save_project", return_value=False), \
-                patch("tools.pptp.write_document") as writer:
+                patch("tools.redaccion.pptp.write_document") as writer:
             window.generate()
         writer.assert_not_called()
         self.assertEqual(target.read_bytes(), b"documento previo")
         self.app.project_path = self.folder / "proyecto.json"
-        with patch("tools.pptp.filedialog.asksaveasfilename", return_value=str(target)), \
-                patch("tools.pptp.write_document", side_effect=ValueError("error ficticio")), \
+        with patch("tools.redaccion.pptp.filedialog.asksaveasfilename", return_value=str(target)), \
+                patch("tools.redaccion.pptp.write_document", side_effect=ValueError("error ficticio")), \
                 self.assertRaises(ValueError):
             window.generate()
         self.assertEqual(target.read_bytes(), b"documento previo")

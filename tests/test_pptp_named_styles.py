@@ -11,8 +11,8 @@ from pypdf import PdfReader
 
 from budget_reports import ReportSettings
 from odt_reports import _tag
-from tools.pptp.document import write_document
-from tools.pptp.sheet_index import SheetIndexRow, markdown_index
+from tools.redaccion.pptp.document import write_document
+from tools.redaccion.pptp.sheet_index import SheetIndexRow, markdown_index
 
 
 class PptpNamedStylesTests(unittest.TestCase):

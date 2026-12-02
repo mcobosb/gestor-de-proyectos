@@ -13,11 +13,11 @@ from pypdf import PdfReader
 from budget_core import ProjectItem
 from budget_reports import ReportSettings
 from tools._shared.budget_sources import RCD_BUDGET_SOURCE
-from tools.rcd import RcdState, detect_waste_items
-from tools.rcd import ler_catalog
-from tools.rcd.management import selected_wastes
-from tools.rcd.facilities import FACILITY_FIELDS, WasteFacility
-from tools.rcd.document import (
+from tools.redaccion.rcd import RcdState, detect_waste_items
+from tools.redaccion.rcd import ler_catalog
+from tools.redaccion.rcd.management import selected_wastes
+from tools.redaccion.rcd.facilities import FACILITY_FIELDS, WasteFacility
+from tools.redaccion.rcd.document import (
     BUDGET_FIELDS, DOCUMENT_FIELDS, LEGACY_PREVENTION_TEXT, LIBRARY_PATH, StudyTable, _pending_lines,
     study_blocks, substitute, write_study,
 )
@@ -29,7 +29,7 @@ class RcdDocumentTests(unittest.TestCase):
     def test_links_in_narrative_and_table_cells(self):
         """Mantiene enlaces normativos en párrafos y celdas PDF y ODT."""
         from odt_reports import _tag
-        from tools.rcd.document import _write_odt, _write_pdf
+        from tools.redaccion.rcd.document import _write_odt, _write_pdf
 
         blocks = [(1, "Normativa"), (0, "Ley 7/2022 y NTP 223."),
                   StudyTable("Referencias", ["Norma"], [["UNE-EN 12350-2:2020"]], [1])]
@@ -190,7 +190,7 @@ class RcdDocumentTests(unittest.TestCase):
                                             LEGACY_PREVENTION_TEXT + "Medidas concretas de la actuación:")
             write_markdown(library, "03_medidas_gestion.md", management, _signature(library))
             self.state.management.prevention = ["training"]
-            with patch("tools.rcd.document.LIBRARY_PATH", library):
+            with patch("tools.redaccion.rcd.document.LIBRARY_PATH", library):
                 blocks = study_blocks(self.state, "Proyecto", self.settings, app=self.app)
             self.assertIn((2, "1.11. PRESUPUESTO DE GESTIÓN DE RCDs"), blocks)
             self.assertIn((0, "Memoria personalizada."), blocks)

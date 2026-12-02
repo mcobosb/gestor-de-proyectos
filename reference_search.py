@@ -37,11 +37,11 @@ def load_reference_entries(
     """Lee el catalogo completo, conservando ediciones y fichas con igual designacion."""
     root = application_directory(__file__) / "tools"
     if kind == "NTP":
-        source = path if path is not None else root / "safety_health" / "datos" / "ntps.csv"
+        source = path if path is not None else root / "redaccion" / "safety_health" / "datos" / "ntps.csv"
         required = {"codigo", "titulo", "anio", "url_ntp", "url_pdf"}
         host, url_column = "www.insst.es", "url_ntp"
     elif kind == "UNE":
-        source = path if path is not None else root / "pptp" / "docs" / "unes.csv"
+        source = path if path is not None else root / "redaccion" / "pptp" / "docs" / "unes.csv"
         required = {"codigo", "titulo", "fecha", "estado", "comite_nombre", "url_norma"}
         host, url_column = "www.une.org", "url_norma"
     elif kind == "LER":

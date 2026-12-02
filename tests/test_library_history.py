@@ -17,7 +17,7 @@ from tools._library_history import (
     INITIAL_AUTHOR, INITIAL_DATE, add_revision, initialize_history, read_revisions,
 )
 from tools._library_markdown import document_markdown
-from tools.pptp.maintenance import initialize_library_history
+from tools.redaccion.pptp.maintenance import initialize_library_history
 
 
 class RevisionTests(unittest.TestCase):
@@ -73,8 +73,8 @@ class RevisionTests(unittest.TestCase):
     def test_archive_migration_covers_every_markdown_and_preserves_catalog_and_bodies(self):
         """Update hashes and include the auxiliary index without changing IDs or content."""
         from shutil import copyfile
-        from tools.pptp import LIBRARY_PATH, DOCS_ROOT
-        from tools.pptp.library import ZipLibrary
+        from tools.redaccion.pptp import LIBRARY_PATH, DOCS_ROOT
+        from tools.redaccion.pptp.library import ZipLibrary
 
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "library.zip"
@@ -109,7 +109,7 @@ class RevisionTests(unittest.TestCase):
         from xml.etree import ElementTree as ET
         from pypdf import PdfReader
         from budget_reports import ReportSettings
-        from tools.pptp.document import write_document
+        from tools.redaccion.pptp.document import write_document
 
         source = add_revision(
             initialize_history("# Documento\n\nPrescripción contractual visible."),

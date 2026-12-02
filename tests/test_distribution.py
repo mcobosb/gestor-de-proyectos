@@ -240,9 +240,9 @@ class DistributionTests(unittest.TestCase):
         self.assertNotIn("--include-data-dir=datos=datos", build_script)
         self.assertIn("get-childitem $toolssource -recurse -file", build_script)
         self.assertIn("destination = join-path $installedtools $relativepath", build_script)
-        self.assertTrue((ROOT / "tools" / "safety_health" / "datos" /
+        self.assertTrue((ROOT / "tools" / "redaccion" / "safety_health" / "datos" /
                          "seguridad_salud_relaciones_bcca2023.csv").is_file())
-        safety_library = ROOT / "tools" / "safety_health" / "BIBLIOTECA.zip"
+        safety_library = ROOT / "tools" / "redaccion" / "safety_health" / "BIBLIOTECA.zip"
         for resource in ("CMUN.csv", "CPRO.csv", "cpv_2008_xls.zip"):
             self.assertTrue((ROOT / "tools" / resource).is_file())
             self.assertIn(f'"{resource.lower()}"', build_script)
@@ -255,8 +255,8 @@ class DistributionTests(unittest.TestCase):
             r"safety_health\datos\riesgos_familia_bcca2023.csv",
             r"safety_health\datos\NTP_tematica_por_codigo_BCCA.csv",
         ):
-            self.assertTrue((ROOT / "tools" / resource).is_file())
-            self.assertIn(f'"{resource.lower()}"', build_script)
+            self.assertTrue((ROOT / "tools" / "redaccion" / resource).is_file())
+            self.assertIn(f'"redaccion\\{resource.lower()}"', build_script)
         self.assertTrue(safety_library.is_file())
         with ZipFile(safety_library) as archive:
             names = archive.namelist()
@@ -265,9 +265,9 @@ class DistributionTests(unittest.TestCase):
             self.assertIn(document, names)
         for category in ("RECURSOS/MATERIALES/", "RECURSOS/MAQUINARIA/"):
             self.assertTrue(any(name.startswith(category) for name in names))
-        self.assertTrue((ROOT / "tools" / "pptp" / "BIBLIOTECA.zip").is_file())
-        from tools.pptp import DOCS_ROOT, LIBRARY_PATH
-        from tools.pptp.library import ZipLibrary
+        self.assertTrue((ROOT / "tools" / "redaccion" / "pptp" / "BIBLIOTECA.zip").is_file())
+        from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH
+        from tools.redaccion.pptp.library import ZipLibrary
 
         library = ZipLibrary(LIBRARY_PATH, DOCS_ROOT)
         self.assertTrue(library.entries)
@@ -280,7 +280,7 @@ class DistributionTests(unittest.TestCase):
 
     def test_quality_catalog_is_a_packaged_runtime_asset(self):
         """Exige el libro PAC como recurso del instalador y del módulo de calidad."""
-        catalog = ROOT / "tools" / "quality_assurance" / "Plan_Aseguramiento_Calidad_CTE_CE_PG3-v2.xlsx"
+        catalog = ROOT / "tools" / "redaccion" / "quality_assurance" / "Plan_Aseguramiento_Calidad_CTE_CE_PG3-v2.xlsx"
         build_script = (ROOT / "build_installer.ps1").read_text(encoding="utf-8").lower()
         self.assertTrue(catalog.is_file())
         self.assertIn(r"quality_assurance\Plan_Aseguramiento_Calidad_CTE_CE_PG3-v2.xlsx".lower(),
@@ -291,22 +291,25 @@ class DistributionTests(unittest.TestCase):
         script = (ROOT / "installer" / "GestorDeProyectos.iss").read_text(encoding="utf-8-sig")
         components = script.split("[Components]", 1)[1].split("[Tasks]", 1)[0]
         self.assertIn(
-            'Name: "quality_assurance"; Description: "Aseguramiento de la calidad"; Types: full;',
+            'Name: "redaccion\\quality_assurance"; Description: "Aseguramiento de la calidad"; Types: full;',
             components,
         )
         files = script.split("[Files]", 1)[1].split("[Icons]", 1)[0]
         self.assertIn(
-            'Source: "{#AppDist}\\tools\\quality_assurance\\*"; '
-            'DestDir: "{app}\\tools\\quality_assurance"; '
-            'Flags: ignoreversion recursesubdirs; Components: quality_assurance',
+            'Source: "{#AppDist}\\tools\\redaccion\\quality_assurance\\*"; '
+            'DestDir: "{app}\\tools\\redaccion\\quality_assurance"; '
+            'Excludes: "\\BIBLIOTECA.zip"; Flags: ignoreversion recursesubdirs; '
+            'Components: redaccion\\quality_assurance',
             files,
         )
         cleanup = script.split("[InstallDelete]", 1)[1].split("[Files]", 1)[0]
         self.assertIn(
-            'Name: "{app}\\tools\\quality_assurance\\__init__*.pyd"; Components: not quality_assurance',
+            'Name: "{app}\\tools\\redaccion\\quality_assurance\\__init__*.pyd"; Components: not redaccion\\quality_assurance',
             cleanup,
         )
-        self.assertEqual(sum("quality_assurance" in line for line in cleanup.splitlines()), 1)
+        self.assertIn('Name: "{app}\\tools\\quality_assurance\\__init__*.pyd"', cleanup)
+        self.assertIn("PreserveLibrary('quality_assurance')", script)
+        self.assertIn('Flags: onlyifdoesntexist; Components: redaccion\\quality_assurance', files)
 
 
 if __name__ == "__main__":

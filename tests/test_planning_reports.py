@@ -11,8 +11,8 @@ from zipfile import ZipFile
 from budget_reports import ReportSettings
 from tools._shared.document_layout import TABLE_HEADER_BACKGROUND
 from tools._shared.scheduling import PlanActivity, PlanParams
-from tools.planning.document import write_planning_report
-from tools.planning.qt_window import PlanningWindowQt
+from tools.redaccion.planning.document import write_planning_report
+from tools.redaccion.planning.qt_window import PlanningWindowQt
 
 
 class PlanningReportTests(unittest.TestCase):
@@ -164,10 +164,10 @@ class PlanningReportTests(unittest.TestCase):
                 )
                 with (
                     patch(
-                        "tools.planning.qt_window.get_document_save_path",
+                        "tools.redaccion.planning.qt_window.get_document_save_path",
                         return_value=(expected, output_format),
                     ) as dialog,
-                    patch("tools.planning.qt_window.write_planning_report") as writer,
+                    patch("tools.redaccion.planning.qt_window.write_planning_report") as writer,
                 ):
                     PlanningWindowQt.save_plan_report(window)
 

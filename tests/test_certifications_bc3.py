@@ -8,7 +8,7 @@ import unittest
 
 from budget_core import Bc3Dataset, ProjectItem
 from budget_project import _item_payload, item_from_data
-from tools.certifications.bc3_import import prepare_import
+from tools.seguimiento.certifications.bc3_import import prepare_import
 
 
 def write_bc3(

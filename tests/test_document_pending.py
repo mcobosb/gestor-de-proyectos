@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from budget_reports import ReportSettings
 from odt_reports import _new_report, _tag
 from tools._shared.document_pending import LIBRARY_NAME, SCRIPT_URI, macro_entries
-from tools.document_structure.office import write_project_master
+from tools.redaccion.document_structure.office import write_project_master
 
 
 class DocumentPendingTests(unittest.TestCase):

@@ -17,10 +17,10 @@ from budget_reports import ReportSettings
 from tools._library_editor import read_markdown
 from tools._library_editor_qt import LibraryEditorQt
 from tools._library_markdown import document_markdown, informational_ranges
-from tools.pptp import DOCS_ROOT, LIBRARY_PATH
-from tools.pptp.bcca_library import mark_library_information, mark_sheet_information
-from tools.pptp.document import VARIABLES, Selection, compose, text_blocks, write_document
-from tools.pptp.library import ZipLibrary
+from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH
+from tools.redaccion.pptp.bcca_library import mark_library_information, mark_sheet_information
+from tools.redaccion.pptp.document import VARIABLES, Selection, compose, text_blocks, write_document
+from tools.redaccion.pptp.library import ZipLibrary
 
 
 class InformationalMarkdownTests(unittest.TestCase):

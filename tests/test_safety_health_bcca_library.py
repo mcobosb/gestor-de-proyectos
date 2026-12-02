@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from tools.safety_health.bcca_resources import add_bcca_resources
-from tools.safety_health.document import (
+from tools.redaccion.safety_health.bcca_resources import add_bcca_resources
+from tools.redaccion.safety_health.document import (
     _load_selected_fiches, _markdown_blocks, _parse_catalogues, _parse_index,
 )
 
@@ -37,7 +37,7 @@ class SafetyHealthBccaLibraryTests(unittest.TestCase):
 
     def test_bcca_resources_are_present_without_labor_categories(self):
         """Comprueba las fichas importadas y que la categoría de mano de obra se excluye."""
-        archive_path = Path(__file__).resolve().parents[1] / "tools" / "safety_health" / "BIBLIOTECA.zip"
+        archive_path = Path(__file__).resolve().parents[1] / "tools" / "redaccion" / "safety_health" / "BIBLIOTECA.zip"
         with ZipFile(archive_path) as archive:
             names = archive.namelist()
         materials = [name for name in names if name.startswith("RECURSOS/MATERIALES/")]
@@ -52,14 +52,14 @@ class SafetyHealthBccaLibraryTests(unittest.TestCase):
     def test_eleven_ess_fiches_use_pptp_folders_and_complete_text_sections(self):
         """Conserva once fichas autonomas, con codigos BCCA y apartados uniformes."""
         root = Path(__file__).resolve().parents[1]
-        with ZipFile(root / "tools" / "pptp" / "BIBLIOTECA.zip") as archive:
+        with ZipFile(root / "tools" / "redaccion" / "pptp" / "BIBLIOTECA.zip") as archive:
             catalog = json.loads(archive.read("UNI/catalogo.json"))
         folders = {
             PurePosixPath("UNI", *PurePosixPath(row["archivo"]).parts[:level]).as_posix()
             for row in catalog["fichas"]
             for level in range(1, len(PurePosixPath(row["archivo"]).parts))
         }
-        with ZipFile(root / "tools" / "safety_health" / "BIBLIOTECA.zip") as archive:
+        with ZipFile(root / "tools" / "redaccion" / "safety_health" / "BIBLIOTECA.zip") as archive:
             index = _parse_index(archive.read("UNI/INDICE_FICHAS_ESS.md").decode("utf-8-sig"))
             paths = list(dict.fromkeys(path for _, path in index))
             self.assertEqual(len(paths), 11)

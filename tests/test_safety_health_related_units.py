@@ -3,7 +3,7 @@ import unittest
 from decimal import Decimal
 import unicodedata
 
-from tools.safety_health.related_units import (
+from tools.redaccion.safety_health.related_units import (
     RelatedSafetyItem,
     SafetyFamilyLink,
     load_related_safety_data,

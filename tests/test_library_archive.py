@@ -12,8 +12,8 @@ from zipfile import ZipFile
 from bc3_gui import ProjectItem
 from tools._library_archive import sheet_name, update_library
 from tools._library_editor import _signature, read_markdown, write_markdown
-from tools.pptp.document import VARIABLES, Selection, Sheet, compose, load_catalog, propose
-from tools.pptp.library import ZipLibrary
+from tools.redaccion.pptp.document import VARIABLES, Selection, Sheet, compose, load_catalog, propose
+from tools.redaccion.pptp.library import ZipLibrary
 
 
 class LibraryArchiveTests(unittest.TestCase):
@@ -57,7 +57,7 @@ class LibraryArchiveTests(unittest.TestCase):
     def test_repair_restores_missing_originals_and_shortens_names_without_changing_titles(self):
         """Recover checksum-verified content and preserve aliases, catalog IDs and user edits."""
         from shutil import copyfile
-        from tools.pptp.maintenance import MAX_SHEET_NAME, MAX_SHEET_PATH, repair_library
+        from tools.redaccion.pptp.maintenance import MAX_SHEET_NAME, MAX_SHEET_PATH, repair_library
 
         long_name = self.parent + "/01RPN-" + "Piedra natural descriptiva " * 7 + ".md"
         update_library(
@@ -87,7 +87,7 @@ class LibraryArchiveTests(unittest.TestCase):
 
     def test_repair_rejects_unverified_missing_sheet_without_modifying_archive(self):
         """Refuse to replace a lost edited sheet with a different backup silently."""
-        from tools.pptp.maintenance import repair_library
+        from tools.redaccion.pptp.maintenance import repair_library
 
         backup = self.folder / "backup.zip"
         update_library(self.archive, _signature(self.archive), updates={self.old: "Edited original."})
@@ -106,7 +106,7 @@ class LibraryArchiveTests(unittest.TestCase):
 
     def test_concise_titles_keep_materials_operations_and_accents(self):
         """Remove redundant context but never drop a different material or operation."""
-        from tools.pptp.maintenance import concise_title
+        from tools.redaccion.pptp.maintenance import concise_title
 
         examples = {
             "Retirada de peldaños - piedras naturales": "Retirada de peldaños - piedras naturales",
@@ -136,7 +136,7 @@ class LibraryArchiveTests(unittest.TestCase):
     def test_repair_updates_catalog_heading_and_index_but_keeps_prescriptions(self):
         """Shorten the generated title without changing tabs, references or saved selections."""
         from shutil import copyfile
-        from tools.pptp.maintenance import repair_library
+        from tools.redaccion.pptp.maintenance import repair_library
 
         title = "Peldaños - Peldaños"
         content = '"""\n# ' + title + '\n\nReferencia.\n"""\n\n\t**Descripción**\nTexto editado.\n'

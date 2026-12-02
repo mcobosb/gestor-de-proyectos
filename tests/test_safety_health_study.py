@@ -23,20 +23,20 @@ from budget_reports import ReportSettings, budget_totals
 from report_layout import ReportLayout
 from reference_search import load_reference_entries
 from tests._report_template import write_report_template
-from tools.safety_health import (
+from tools.redaccion.safety_health import (
     SAFETY_BUDGET_SOURCE, SafetyLine, restore_project_state,
     synchronize_budget, write_study_report,
 )
-from tools.safety_health.document import (
+from tools.redaccion.safety_health.document import (
     _Block, _StudyContent, _add_safety_budget_documents, _build_study_content, _markdown_blocks,
     _numbered_blocks, _pdf_blue_table, _write_pdf, study_technical_review, study_work_units,
 )
-from tools.safety_health.regulations import (
+from tools.redaccion.safety_health.regulations import (
     REGULATIONS, WorkUnit, general_une_references, initially_selected, law_proposals, load_ntps,
     ntp_proposals, review_context,
 )
-from tools.safety_health.chapter_selection import study_chapters, study_items
-from tools.safety_health.technical_conditions import (
+from tools.redaccion.safety_health.chapter_selection import study_chapters, study_items
+from tools.redaccion.safety_health.technical_conditions import (
     TECHNICAL_BLOCKS, restore_technical_review,
     selected_technical_template, technical_review_confirmed, technical_review_data,
 )
@@ -254,7 +254,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
         """No consulta fichas ausentes si el EBSS no lleva planos."""
         from io import BytesIO
         from PIL import Image
-        from tools.safety_health.drawings import SHEETS
+        from tools.redaccion.safety_health.drawings import SHEETS
 
         app = self.make_app("odt")
         app.safety_health_state["study_criteria"]["criterion_4_met"] = False
@@ -274,7 +274,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
             app.safety_health_state["drawings"]["selected"] = {SHEETS[0].code: True}
             image = BytesIO()
             Image.new("RGB", (10, 10), "white").save(image, format="PNG")
-            with patch("tools.safety_health.document.render_drawings", return_value=[image.getvalue()]):
+            with patch("tools.redaccion.safety_health.document.render_drawings", return_value=[image.getvalue()]):
                 write_study_report(app, target)
             with ZipFile(target) as archive:
                 root = ET.fromstring(archive.read("content.xml"))
@@ -291,7 +291,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
                 self.assertIn("Pictures/ESSDrawing1.png", archive.namelist())
             app.report_settings.output_format = "pdf"
             target = Path(folder) / "basic.pdf"
-            with patch("tools.safety_health.document.render_drawings", return_value=[image.getvalue()]):
+            with patch("tools.redaccion.safety_health.document.render_drawings", return_value=[image.getvalue()]):
                 write_study_report(app, target)
             text = " ".join(page.extract_text() or "" for page in PdfReader(target).pages)
             self.assertIn("DOCUMENTO II. PLANOS", text)
@@ -640,7 +640,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
                     content.blocks = content.blocks[:memory_index]
                     target = Path(folder) / f"resumen.{output_format}"
                     with patch(
-                        "tools.safety_health.document._build_study_content",
+                        "tools.redaccion.safety_health.document._build_study_content",
                         return_value=content,
                     ):
                         write_study_report(app, target)
@@ -827,7 +827,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
                     ])
                     target = Path(folder) / f"terceros.{output_format}"
                     with patch(
-                        "tools.safety_health.document._build_study_content",
+                        "tools.redaccion.safety_health.document._build_study_content",
                         return_value=content,
                     ):
                         write_study_report(app, target)
@@ -959,13 +959,13 @@ class SafetyHealthStudyTests(unittest.TestCase):
                     proposal._create_chapter.return_value = True
                     target = f"estudio.{output_format}"
                     with patch(
-                        "tools.safety_health.filedialog.asksaveasfilename", return_value=target,
+                        "tools.redaccion.safety_health.filedialog.asksaveasfilename", return_value=target,
                     ), patch(
-                        "tools.safety_health.write_study_report", return_value=warnings,
+                        "tools.redaccion.safety_health.write_study_report", return_value=warnings,
                     ) as write, patch(
-                        "tools.safety_health.messagebox.showwarning",
+                        "tools.redaccion.safety_health.messagebox.showwarning",
                     ) as notice, patch(
-                        "tools.safety_health.messagebox.showinfo",
+                        "tools.redaccion.safety_health.messagebox.showinfo",
                     ) as success:
                         SafetyProposalWindow.generate_report(proposal)
                     write.assert_called_once_with(proposal.app, Path(target))
@@ -1451,7 +1451,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
             "UNE-EN 16321-1:2014", "UNE-EN ISO 374-6:2025",
         )
         with patch(
-            "tools.safety_health.regulations.load_reference_entries",
+            "tools.redaccion.safety_health.regulations.load_reference_entries",
             return_value=(*catalog, ladder, *(replace(ladder, code=code) for code in excluded)),
         ):
             markdown = general_une_references()
@@ -1471,7 +1471,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
         for code in (*excluded, "UNE-EN 131-1:1994", "UNE-EN 143:2001"):
             self.assertNotIn(code, codes)
         self.assertIn("Los cinturones de retención o posicionamiento no sustituyen", markdown)
-        with patch("tools.safety_health.regulations.load_reference_entries", return_value=()):
+        with patch("tools.redaccion.safety_health.regulations.load_reference_entries", return_value=()):
             with self.assertRaisesRegex(ValueError, "no contiene referencias vigentes"):
                 general_une_references()
 
@@ -1496,7 +1496,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
             data = Path(folder)
             for name in ("ntps.csv", "NTP_tematica_por_codigo_BCCA.csv"):
                 (data / name).write_text("catálogo inicial", encoding="utf-8")
-            with patch("tools.safety_health.regulations.DATA_ROOT", data):
+            with patch("tools.redaccion.safety_health.regulations.DATA_ROOT", data):
                 initial = review_context(units)
                 (data / "ntps.csv").write_text("catálogo actualizado", encoding="utf-8")
                 self.assertNotEqual(review_context(units), initial)
@@ -1584,7 +1584,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
 
     def test_selected_chapters_filter_analysis_without_changing_project_amounts(self):
         """Excluye fichas, recursos y mano de obra ajenos al ambito, no el importe legal global."""
-        from tools.safety_health import evaluate_study_criteria, proposed_lines
+        from tools.redaccion.safety_health import evaluate_study_criteria, proposed_lines
 
         app = self.make_app("odt")
         for chapter, title, code, summary in (
@@ -1631,7 +1631,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
                 "17RB00001,EXCLUIDA,ud,Proteccion excluida,1,100\n",
                 encoding="utf-8",
             )
-            with patch("tools.safety_health.RELATIONSHIP_PATH", matrix):
+            with patch("tools.redaccion.safety_health.RELATIONSHIP_PATH", matrix):
                 self.assertEqual([line.code for line in proposed_lines(study_items(app))], ["INCLUIDA"])
         self.assertEqual(app.budget_items, original)
         synchronize_budget(
@@ -1649,7 +1649,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
     @unittest.skip("Interfaz Tk retirada; pendiente de migraci?n a Qt.")
     def test_chapter_screen_precedes_analysis_and_persists_explicit_opt_in(self):
         """No consulta la matriz ni calcula criterios antes de aceptar las casillas."""
-        from tools.safety_health import open_tool
+        from tools.redaccion.safety_health import open_tool
 
         app = self.make_app("odt")
         app.budget_items.extend((
@@ -1662,9 +1662,9 @@ class SafetyHealthStudyTests(unittest.TestCase):
         root.withdraw()
         app.root, app._safety_health_window = root, None
         try:
-            with patch("tools.safety_health.SafetyHealthWindow") as analysis, patch(
-                "tools.safety_health.proposed_lines",
-            ) as proposals, patch("tools.safety_health.evaluate_study_criteria") as criteria:
+            with patch("tools.redaccion.safety_health.SafetyHealthWindow") as analysis, patch(
+                "tools.redaccion.safety_health.proposed_lines",
+            ) as proposals, patch("tools.redaccion.safety_health.evaluate_study_criteria") as criteria:
                 open_tool(app)
                 screen = app._safety_health_window
                 self.assertIsInstance(screen, ChapterSelectionWindow)
@@ -1675,7 +1675,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
                 analysis.assert_not_called()
                 for variable in screen.choices.values():
                     variable.set(False)
-                with patch("tools.safety_health.chapter_selection.messagebox.showerror") as error:
+                with patch("tools.redaccion.safety_health.chapter_selection.messagebox.showerror") as error:
                     screen.accept()
                 error.assert_called_once()
                 analysis.assert_not_called()
@@ -1699,7 +1699,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
     @unittest.skip("Interfaz Tk retirada; pendiente de migraci?n a Qt.")
     def test_first_chapter_confirmation_preserves_legacy_budget_lines(self):
         """Conserva las partidas SS de proyectos antiguos si no cambia el ambito completo."""
-        from tools.safety_health import SafetyHealthWindow, open_tool
+        from tools.redaccion.safety_health import SafetyHealthWindow, open_tool
 
         app = self.make_app("odt")
         app.safety_health_state = {}
@@ -1707,8 +1707,8 @@ class SafetyHealthStudyTests(unittest.TestCase):
         root.withdraw()
         app.root, app._safety_health_window = root, None
         try:
-            with patch("tools.safety_health.proposed_lines", return_value=[]) as proposals, patch(
-                "tools.safety_health.messagebox.showerror",
+            with patch("tools.redaccion.safety_health.proposed_lines", return_value=[]) as proposals, patch(
+                "tools.redaccion.safety_health.messagebox.showerror",
             ) as error:
                 open_tool(app)
                 app._safety_health_window.accept()
@@ -1724,7 +1724,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
     @unittest.skip("Interfaz Tk retirada; pendiente de migraci?n a Qt.")
     def test_regulatory_window_preserves_exclusions_and_manual_assignments_on_reopening(self):
         """Guarda la revision explicita y mantiene independientes las parejas partida/NTP."""
-        from tools.safety_health.regulatory_review import RegulatoryReviewWindow
+        from tools.redaccion.safety_health.regulatory_review import RegulatoryReviewWindow
 
         app = self.make_app("pdf")
         app.budget_items.append(ProjectItem("15APA00002", "01#", "ud", "Otra arqueta"))
@@ -1908,7 +1908,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
         for window in (None, object()):
             with self.subTest(window=window):
                 proposal.owner = SimpleNamespace(open_technical_review=lambda: window)
-                with patch("tools.safety_health.filedialog.asksaveasfilename") as choose:
+                with patch("tools.redaccion.safety_health.filedialog.asksaveasfilename") as choose:
                     SafetyProposalWindow.generate_report(proposal)
                 choose.assert_not_called()
 
@@ -1920,7 +1920,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
         proposal.app = self.make_app("pdf")
         proposal.owner = SimpleNamespace(open_regulatory_review=lambda: None)
         proposal._create_chapter.return_value = True
-        with patch("tools.safety_health.filedialog.asksaveasfilename") as choose:
+        with patch("tools.redaccion.safety_health.filedialog.asksaveasfilename") as choose:
             SafetyProposalWindow.generate_report(proposal)
         choose.assert_not_called()
 
@@ -1929,7 +1929,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
         """No usa una versión distinta de la que se está editando en la biblioteca."""
         proposal = create_autospec(SafetyProposalWindow, instance=True)
         proposal.library_editor = SimpleNamespace(winfo_exists=lambda: True, dirty=True)
-        with patch("tools.safety_health.messagebox.showerror") as warning:
+        with patch("tools.redaccion.safety_health.messagebox.showerror") as warning:
             SafetyProposalWindow.generate_report(proposal)
         warning.assert_called_once()
         proposal._create_chapter.assert_not_called()
@@ -1959,7 +1959,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "catalogo.pdf"
             with patch(
-                "tools.safety_health.document._build_study_content", return_value=content,
+                "tools.redaccion.safety_health.document._build_study_content", return_value=content,
             ):
                 write_study_report(self.make_app("pdf"), target)
             pages = [" ".join(page.extract_text().split()) for page in PdfReader(target).pages]
@@ -1979,7 +1979,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
                 self.assertEqual(" ".join(table_pages).count(code), 1, code)
             target = Path(folder) / "catalogo.odt"
             with patch(
-                "tools.safety_health.document._build_study_content", return_value=content,
+                "tools.redaccion.safety_health.document._build_study_content", return_value=content,
             ):
                 write_study_report(self.make_app("odt"), target)
             with ZipFile(target) as archive:
@@ -2031,7 +2031,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
                 with self.subTest(format=output_format):
                     target = Path(folder) / f"listas.{output_format}"
                     with patch(
-                        "tools.safety_health.document._build_study_content", return_value=content,
+                        "tools.redaccion.safety_health.document._build_study_content", return_value=content,
                     ):
                         write_study_report(self.make_app(output_format), target)
                     if output_format == "pdf":
@@ -2121,7 +2121,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
                 with self.subTest(format=output_format):
                     target = Path(folder) / f"enlaces.{output_format}"
                     with patch(
-                        "tools.safety_health.document._build_study_content",
+                        "tools.redaccion.safety_health.document._build_study_content",
                         return_value=content,
                     ):
                         write_study_report(self.make_app(output_format), target)
@@ -2232,7 +2232,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
                         content.blocks = [caption, overview]
                     target = Path(folder) / f"riesgos.{output_format}"
                     with patch(
-                        "tools.safety_health.document._build_study_content",
+                        "tools.redaccion.safety_health.document._build_study_content",
                         return_value=content,
                     ):
                         write_study_report(app, target)
@@ -2552,7 +2552,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "resumen_largo.pdf"
             with patch(
-                "tools.safety_health.document._build_study_content", return_value=content,
+                "tools.redaccion.safety_health.document._build_study_content", return_value=content,
             ):
                 write_study_report(app, target)
             reader = PdfReader(target)
@@ -2607,7 +2607,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "indice.pdf"
             with patch(
-                "tools.safety_health.document._build_study_content", return_value=content,
+                "tools.redaccion.safety_health.document._build_study_content", return_value=content,
             ):
                 write_study_report(self.make_app("pdf"), target)
             reader = PdfReader(target)
@@ -2740,7 +2740,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "indice.odt"
             with patch(
-                "tools.safety_health.document._build_study_content", return_value=content,
+                "tools.redaccion.safety_health.document._build_study_content", return_value=content,
             ):
                 write_study_report(self.make_app("odt"), target)
             with ZipFile(target) as archive:
@@ -2846,7 +2846,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
                         blocks,
                     )
                     with patch(
-                        "tools.safety_health.document._build_study_content", return_value=content,
+                        "tools.redaccion.safety_health.document._build_study_content", return_value=content,
                     ):
                         write_study_report(self.make_app(output_format), target)
                     if output_format == "odt":
@@ -2980,7 +2980,7 @@ class SafetyHealthStudyTests(unittest.TestCase):
             root = Path(folder)
             target = root / "indice.odt"
             with patch(
-                "tools.safety_health.document._build_study_content", return_value=content,
+                "tools.redaccion.safety_health.document._build_study_content", return_value=content,
             ):
                 write_study_report(self.make_app("odt"), target)
             subprocess.run(

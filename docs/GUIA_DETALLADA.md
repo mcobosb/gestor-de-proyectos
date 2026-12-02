@@ -110,11 +110,11 @@ inicial de las bibliotecas en v1.6.0 se conservan; no son la versión de la apli
 
 ### Justificación de precios
 
-- En **Herramientas → Justificación de precios**, el botón
+- En **Redacción → Justificación de precios**, el botón
   **Editar biblioteca de documentos…** abre el mismo editor de Markdown que
   el PPTP. Selecciona un documento a la izquierda y guarda cada revisión con
   su autor y fecha antes de exportar. Los ocho documentos de
-  `tools/price_justification/BIBLIOTECA.zip` son la fuente del texto generado;
+  `tools/redaccion/price_justification/BIBLIOTECA.zip` son la fuente del texto generado;
   las modificaciones guardadas se utilizan en las próximas exportaciones.
 - Proyecto, entidad, autoría, expediente, emplazamiento, provincias, comunidades
   autónomas y porcentaje de indirectos se leen de la configuración general
@@ -147,7 +147,7 @@ inicial de las bibliotecas en v1.6.0 se conservan; no son la versión de la apli
 
 ### Planificación en plantilla
 
-- En **Herramientas → Planificación**, **Guardar planificación en plantilla**
+- En **Redacción → Planificación**, **Guardar planificación en plantilla**
   permite elegir PDF u ODT al guardar y utiliza la plantilla configurada.
 - Se exporta solo el cronograma central con sus datos y barras tabuladas, no
   una captura de imagen; el ODT permite editarlo. La página es A3 horizontal para
@@ -161,7 +161,7 @@ inicial de las bibliotecas en v1.6.0 se conservan; no son la versión de la apli
 
 ### Seguridad y salud
 
-- **Herramientas → Seguridad y salud** propone partidas según los riesgos de
+- **Redacción → Seguridad y salud** propone partidas según los riesgos de
   las UO BCCA y permite revisarlas antes de crear el capítulo correspondiente.
 - La primera ventana estima los cuatro criterios del artículo 4.1 del
   RD 1627/1997: PEC con IVA, duración y concurrencia de trabajadores, jornadas
@@ -411,7 +411,7 @@ inicial de las bibliotecas en v1.6.0 se conservan; no son la versión de la apli
 
 ### Gestión de RCDs
 
-- **Herramientas → RCDs**: datos de cálculo editables y
+- **Redacción → RCDs**: datos de cálculo editables y
   revisión de residuos detectados en las partidas.
 - Marcas X manuales y evidencias de detección, guardadas con el proyecto.
 - **Vínculos LER–BCCA…** cruza el código exacto de cada partida con la tabla BCCA2023
@@ -460,7 +460,7 @@ expresamente en la herramienta.
 
 ### PPTP
 
-- **Herramientas → PPTP**, debajo de Planificación, prepara el pliego en tres
+- **Redacción → PPTP**, debajo de Planificación, prepara el pliego en tres
   pasos: datos del proyecto, fichas detectadas y asignaciones manuales.
 - Revisa título, entidad y plazo de garantía de la configuración, y escribe
   el resumen de las obras. El plazo de ejecución se calcula desde la planificación
@@ -549,7 +549,7 @@ expresamente en la herramienta.
   Solo se rellenan los marcadores presentes: no se añade título ni número si
   falta su marcador. El índice ODT es editable y actualizable desde Writer.
 
-Los textos de `tools/pptp/BIBLIOTECA.zip` y `tools/pptp/docs` son material de trabajo: requieren revisión técnica y
+Los textos de `tools/redaccion/pptp/BIBLIOTECA.zip` y `tools/redaccion/pptp/docs` son material de trabajo: requieren revisión técnica y
 contractual antes de utilizar el pliego. El asistente no certifica vigencia normativa.
 
 ## 🚀 Release v1.1.0 — ¡Primeros pasos!
@@ -626,9 +626,9 @@ La imagen también se incluye en la versión instalada.
 2. Añade una base de precios en formato BC3 si necesitas incorporar partidas de referencia.
 3. Selecciona una partida y pulsa una celda de **Mediciones** para editarla.
 4. Completa **Archivo → Configuración** con la autoría y porcentajes.
-5. Completa **Herramientas → RCDs** y guarda para incorporar la gestión de residuos al presupuesto.
+5. Completa **Redacción → RCDs** y guarda para incorporar la gestión de residuos al presupuesto.
 6. Guarda el proyecto colaborativo por carpetas y genera los documentos desde **Informes**.
-7. Continúa con **Herramientas → Planificación**, **Certificaciones** y **Facturación** para el seguimiento.
+7. Continúa con **Redacción → Planificación** y con **Seguimiento → Certificaciones** y **Facturación**.
 
 **Guardar** (Ctrl+S) actualiza la carpeta colaborativa, no el BC3 original. Cada
 partida se guarda por UUID en un archivo independiente y no hay autoguardado
@@ -802,33 +802,34 @@ proyecto colaborativo…** para migrarlos sin perder compatibilidad histórica.
 | [tool_loader.py](../tool_loader.py) | Descubrimiento y validación de herramientas opcionales |
 | [tools/](../tools/) | Módulos opcionales y sus auxiliares |
 | [tools/bim/](../tools/bim/) | Visor IFC y mediciones BCCA |
-| [tools/document_structure/](../tools/document_structure/) | Catálogo, anejos y maestro documental |
-| [tools/quality_assurance/](../tools/quality_assurance/) | Plan de aseguramiento y control de calidad |
-| [tools/rcd/](../tools/rcd/) | Estimación, revisión y presupuesto de gestión de RCDs |
-| [tools/safety_health/](../tools/safety_health/) | Seguridad y Salud y su matriz CSV en `datos/` |
-| [tools/planning/](../tools/planning/) | Planificación, ventana, conversor XLSX y dibujo del Gantt |
-| [tools/rcd/document.py](../tools/rcd/document.py) | Generación de informes de gestión de RCDs |
-| [tools/safety_health/document.py](../tools/safety_health/document.py) | Generación del estudio de Seguridad y Salud |
-| [tools/planning/document.py](../tools/planning/document.py) | Generación del informe de planificación |
-| [tools/pptp/](../tools/pptp/) | Asistente PPTP, biblioteca `BIBLIOTECA.zip` y secciones generales en `docs/` |
-| [tools/certifications/](../tools/certifications/) | Previsiones y certificaciones mensuales |
-| [tools/invoicing/](../tools/invoicing/) | Facturas PDF y matriz editable de costes por recurso |
+| [tools/redaccion/document_structure/](../tools/redaccion/document_structure/) | Catálogo, anejos y maestro documental |
+| [tools/redaccion/quality_assurance/](../tools/redaccion/quality_assurance/) | Plan de aseguramiento y control de calidad |
+| [tools/redaccion/rcd/](../tools/redaccion/rcd/) | Estimación, revisión y presupuesto de gestión de RCDs |
+| [tools/redaccion/safety_health/](../tools/redaccion/safety_health/) | Seguridad y Salud y su matriz CSV en `datos/` |
+| [tools/redaccion/planning/](../tools/redaccion/planning/) | Planificación, ventana, conversor XLSX y dibujo del Gantt |
+| [tools/redaccion/rcd/document.py](../tools/redaccion/rcd/document.py) | Generación de informes de gestión de RCDs |
+| [tools/redaccion/safety_health/document.py](../tools/redaccion/safety_health/document.py) | Generación del estudio de Seguridad y Salud |
+| [tools/redaccion/planning/document.py](../tools/redaccion/planning/document.py) | Generación del informe de planificación |
+| [tools/redaccion/pptp/](../tools/redaccion/pptp/) | Asistente PPTP, biblioteca `BIBLIOTECA.zip` y secciones generales en `docs/` |
+| [tools/seguimiento/certifications/](../tools/seguimiento/certifications/) | Previsiones y certificaciones mensuales |
+| [tools/seguimiento/invoicing/](../tools/seguimiento/invoicing/) | Facturas PDF y matriz editable de costes por recurso |
+| [tools/utilidades/sda/](../tools/utilidades/sda/) | Documentos técnicos SDA, tarifas e historial de expedientes |
 | [tools/_shared/](../tools/_shared/) | Cálculo de plazos y marcas persistentes compartidos |
-| [tools/price_justification/qt_window.py](../tools/price_justification/qt_window.py) | Herramienta de justificación de precios migrada a PySide6 |
-| [tools/rcd/qt_window.py](../tools/rcd/qt_window.py) | Herramienta de RCDs migrada a PySide6 |
-| [tools/safety_health/qt_window.py](../tools/safety_health/qt_window.py) | Herramienta de Seguridad y Salud migrada a PySide6 |
-| [tools/pptp/qt_window.py](../tools/pptp/qt_window.py) | Asistente PPTP migrado a PySide6 |
-| [tools/certifications/qt_window.py](../tools/certifications/qt_window.py) | Plan económico y certificaciones migrados a PySide6 |
-| [tools/planning/qt_window.py](../tools/planning/qt_window.py) | Planificación y Gantt migrados a PySide6 |
-| [tools/invoicing/qt_window.py](../tools/invoicing/qt_window.py) | Facturación PDF y conciliación de costes migradas a PySide6 |
+| [tools/redaccion/price_justification/qt_window.py](../tools/redaccion/price_justification/qt_window.py) | Herramienta de justificación de precios migrada a PySide6 |
+| [tools/redaccion/rcd/qt_window.py](../tools/redaccion/rcd/qt_window.py) | Herramienta de RCDs migrada a PySide6 |
+| [tools/redaccion/safety_health/qt_window.py](../tools/redaccion/safety_health/qt_window.py) | Herramienta de Seguridad y Salud migrada a PySide6 |
+| [tools/redaccion/pptp/qt_window.py](../tools/redaccion/pptp/qt_window.py) | Asistente PPTP migrado a PySide6 |
+| [tools/seguimiento/certifications/qt_window.py](../tools/seguimiento/certifications/qt_window.py) | Plan económico y certificaciones migrados a PySide6 |
+| [tools/redaccion/planning/qt_window.py](../tools/redaccion/planning/qt_window.py) | Planificación y Gantt migrados a PySide6 |
+| [tools/seguimiento/invoicing/qt_window.py](../tools/seguimiento/invoicing/qt_window.py) | Facturación PDF y conciliación de costes migradas a PySide6 |
 | [reference_search_qt.py](../reference_search_qt.py) | Consultas NTP, UNE y LER con PySide6 |
 | [budget_reports.py](../budget_reports.py) | Configuración, cálculos e informes |
 | [report_layout.py](../report_layout.py) | Estilos y maquetación PDF compartida |
 | [odt_reports.py](../odt_reports.py) | Exportación editable de informes ODT |
 | [ods_export.py](../ods_export.py) | Exportación editable de hojas de cálculo ODS |
 | [ui_theme.py](../ui_theme.py) | Tema de la interfaz |
-| [tools/planning/figura_gantt.py](../tools/planning/figura_gantt.py) | Dibujo del Gantt; utilizado por planificación |
-| [tools/planning/bc3_to_xlsx_plan.py](../tools/planning/bc3_to_xlsx_plan.py) | Conversor independiente de planificación a XLSX |
+| [tools/redaccion/planning/figura_gantt.py](../tools/redaccion/planning/figura_gantt.py) | Dibujo del Gantt; utilizado por planificación |
+| [tools/redaccion/planning/bc3_to_xlsx_plan.py](../tools/redaccion/planning/bc3_to_xlsx_plan.py) | Conversor independiente de planificación a XLSX |
 | [iconos/](../iconos/) | Icono e imagen de arranque de la aplicación |
 | [Manual de usuario](MANUAL_USUARIO.md) | Procedimientos paso a paso |
 
@@ -839,14 +840,18 @@ se han trasladado a una carpeta externa; no son necesarios para ejecutarla.
 
 Al arrancar, el programa lee la carpeta `tools` situada junto a la aplicación,
 independientemente del directorio de trabajo. Los módulos Qt encontrados y
-válidos se añaden a **Herramientas**, salvo Motor BIM, que tiene su propio menú.
+válidos se distribuyen por las carpetas `tools/redaccion`, `tools/seguimiento`
+y `tools/utilidades`, que corresponden a los menús **Redacción**, **Seguimiento**
+y **Utilidades**. Documentación SDA se encuentra en `tools/utilidades/sda` y
+Motor BIM permanece en `tools/bim` con su propio menú.
 Si la carpeta falta o está vacía, la
 aplicación sigue funcionando sin herramientas. Los errores de carga se muestran
 con un aviso, sin ocultar las herramientas válidas.
 
-Cada herramienta tiene su propia carpeta dentro de `tools`. Para añadir una,
-crea `tools/mi_herramienta/__init__.py`, coloca sus scripts y recursos en esa
-misma carpeta y reinicia. El contrato mínimo de `__init__.py` es:
+Cada herramienta tiene su propia carpeta dentro de la categoría correspondiente.
+Para añadir una utilidad, por ejemplo, crea
+`tools/utilidades/mi_herramienta/__init__.py`, coloca sus scripts y recursos en
+esa misma carpeta y reinicia. El contrato mínimo de `__init__.py` es:
 
 ```python
 TOOL_LABEL = "Mi herramienta"
@@ -858,9 +863,11 @@ def open_tool_qt(app):
     # Construir aquí la ventana o ejecutar la acción.
 ```
 
-Por compatibilidad también se reconocen módulos `.py` sueltos. Solo se buscan
-entradas en el primer nivel de `tools`: los scripts internos de una herramienta
-no se convierten en opciones adicionales del menú.
+Por compatibilidad también se reconocen paquetes y módulos `.py` sueltos en el
+primer nivel de `tools`, que aparecen en Redacción. Dentro de cada categoría se
+buscan únicamente entradas de primer nivel: los scripts internos de una
+herramienta no se convierten en opciones adicionales del menú. Los nombres de
+las herramientas deben ser únicos entre categorías.
 
 Los nombres que empiezan por `_` se reservan para auxiliares y no aparecen en el
 menú. El punto de entrada
@@ -875,7 +882,7 @@ Los cálculos compartidos están en `tools/_shared/scheduling.py`, por lo que
 retirar la carpeta `planning` no impide utilizar Certificaciones ni PPTP.
 Conserva `tools/_shared` mientras quede alguna herramienta que la utilice.
 Los recursos exclusivos se resuelven desde la carpeta de su herramienta:
-`tools/safety_health/datos`, `tools/pptp/BIBLIOTECA.zip` y `tools/pptp/docs`.
+`tools/redaccion/safety_health/datos`, `tools/redaccion/pptp/BIBLIOTECA.zip` y `tools/redaccion/pptp/docs`.
 
 PPTP detecta `BIBLIOTECA.zip` al abrir su asistente, sin extraerlo ni necesitar
 una carpeta `archivos` en disco. El ZIP contiene un único `catalogo.json` con
@@ -901,7 +908,7 @@ manual; no se escoge una arbitrariamente. El editor permite crear y renombrar fi
 en carpetas terminales y actualiza catálogo, índice y enlaces en una sola operación.
 
 La reorganización puede reproducirse con
-`python -m tools.pptp.bcca_library tools\pptp\BIBLIOTECA.zip tools\BCCA2023_V02.bc3`.
+`python -m tools.redaccion.pptp.bcca_library tools\redaccion\pptp\BIBLIOTECA.zip tools\BCCA2023_V02.bc3`.
 El BC3 solo se necesita para esa operación de mantenimiento, no para utilizar PPTP.
 Repetirla no duplica fichas ni cambia una biblioteca ya migrada; conserva el
 contenido técnico al integrar las comunes y delimitar la información interna.
@@ -928,13 +935,13 @@ automáticamente, conservan las entradas anteriores y nunca se exportan al plieg
 Se leen todos los Markdown con prefijo numérico de dos dígitos de la raíz del
 ZIP, en orden de nombre (actualmente, secciones 01 a 09). Las fichas se añaden
 al último apartado general. Los archivos sin ese prefijo no se incorporan.
-`tools/pptp/docs` se admite como respaldo para bibliotecas antiguas sin documentos
+`tools/redaccion/pptp/docs` se admite como respaldo para bibliotecas antiguas sin documentos
 generales en el ZIP, sin mezclar ambos orígenes.
 La normativa propuesta se busca por sus marcas `NORMATIVA_UNI` en todas las
 secciones (actualmente, la 07). Las referencias seleccionadas se mantienen en
 su ubicación original junto con el resto del texto general.
 El apartado 07 del ZIP incluye también las UNE del listado
-`tools/pptp/docs/UNE_tematica_por_codigo_BCCA.csv`, con identificador estable,
+`tools/redaccion/pptp/docs/UNE_tematica_por_codigo_BCCA.csv`, con identificador estable,
 designación, título, enlace oficial, prefijos BCCA y condición de aplicación.
 Se ofrecen para revisión, con la edición más reciente por familia preseleccionada:
 la coincidencia temática aproximada no
@@ -944,7 +951,7 @@ Para actualizar esas referencias desde un CSV previamente depurado de UNE no
 vigentes, ejecuta desde la raíz del proyecto:
 
 ```powershell
-python -m tools.pptp.une_library tools\pptp\BIBLIOTECA.zip tools\pptp\docs\UNE_tematica_por_codigo_BCCA.csv --vigentes-confirmadas
+python -m tools.redaccion.pptp.une_library tools\redaccion\pptp\BIBLIOTECA.zip tools\redaccion\pptp\docs\UNE_tematica_por_codigo_BCCA.csv --vigentes-confirmadas
 ```
 
 El CSV no incluye un campo de vigencia: la opción confirma que el responsable
@@ -1034,7 +1041,7 @@ New-Item -ItemType Directory -Force plantillas | Out-Null
 
 El script exige los recursos indicados en su lista de comprobación, incluidos
 `tools\BCCA2023_V02.bc3` y
-`tools\quality_assurance\Plan_Aseguramiento_Calidad_CTE_CE_PG3-v2.xlsx`;
+`tools\redaccion\quality_assurance\Plan_Aseguramiento_Calidad_CTE_CE_PG3-v2.xlsx`;
 estos dos archivos no están versionados y deben aportarse antes de compilar.
 La carpeta `plantillas` puede contener plantillas propias o estar vacía.
 
@@ -1056,8 +1063,8 @@ distribuir binarios siempre que se conserve el aviso y el texto de licencia.
 Los scripts auxiliares también admiten uso independiente:
 
 ```powershell
-python -m tools.planning.bc3_to_xlsx_plan "C:\datos\obra.bc3" "C:\datos\planificacion.xlsx"
-python -m tools.planning.figura_gantt "C:\datos\planificacion.xlsx" "C:\datos\plan_de_trabajo"
+python -m tools.redaccion.planning.bc3_to_xlsx_plan "C:\datos\obra.bc3" "C:\datos\planificacion.xlsx"
+python -m tools.redaccion.planning.figura_gantt "C:\datos\planificacion.xlsx" "C:\datos\plan_de_trabajo"
 ```
 
 El segundo comando necesita fechas calculadas en el Excel. Puede utilizar

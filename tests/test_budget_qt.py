@@ -39,20 +39,20 @@ from qt_localization import (
     apply_button_language, get_document_save_path, localize_button,
 )
 from tools._shared.reference_pill import ReferencePill
-from tools.price_justification.qt_window import PriceJustificationWindowQt
-from tools.rcd import RCD_BUDGET_SOURCE
-from tools.rcd.qt_window import RcdWindowQt
-from tools.safety_health import SAFETY_BUDGET_SOURCE, proposed_lines, serialize_state
-from tools.safety_health.qt_window import (
+from tools.redaccion.price_justification.qt_window import PriceJustificationWindowQt
+from tools.redaccion.rcd import RCD_BUDGET_SOURCE
+from tools.redaccion.rcd.qt_window import RcdWindowQt
+from tools.redaccion.safety_health import SAFETY_BUDGET_SOURCE, proposed_lines, serialize_state
+from tools.redaccion.safety_health.qt_window import (
     ChapterSelectionDialogQt,
     ExternalConditionsDialogQt,
     SafetyHealthWindowQt,
 )
-from tools.pptp.qt_window import PptpWindowQt
-from tools.certifications.qt_window import CertificationWindowQt
-from tools.planning.qt_window import GanttPreviewDialogQt, PlanningWindowQt
-from tools.invoicing import Invoice, InvoiceLine, InvoiceState
-from tools.invoicing.qt_window import InvoicingWindowQt
+from tools.redaccion.pptp.qt_window import PptpWindowQt
+from tools.seguimiento.certifications.qt_window import CertificationWindowQt
+from tools.redaccion.planning.qt_window import GanttPreviewDialogQt, PlanningWindowQt
+from tools.seguimiento.invoicing import Invoice, InvoiceLine, InvoiceState
+from tools.seguimiento.invoicing.qt_window import InvoicingWindowQt
 from reference_search import ReferenceEntry, load_reference_entries
 from reference_search_qt import ReferenceSearchWindowQt
 from decimal import Decimal
@@ -925,7 +925,7 @@ class BudgetQtWindowTests(unittest.TestCase):
 
     def test_price_justification_applies_k_and_updates_existing_indirect_costs(self) -> None:
         """Crea y actualiza %CI sin duplicarlo y guarda el mismo K en ambos archivos."""
-        from tools.price_justification.indirect import default_rows
+        from tools.redaccion.price_justification.indirect import default_rows
 
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -1100,8 +1100,8 @@ class BudgetQtWindowTests(unittest.TestCase):
             self.assertEqual(tool.waste_table.rowCount(), 0)
             self.assertTrue(tool.variables["surface"].isReadOnly())
             from PySide6.QtWidgets import QPlainTextEdit
-            from tools.rcd import demolition_measurements
-            from tools.rcd.qt_window import DemolitionDialogQt
+            from tools.redaccion.rcd import demolition_measurements
+            from tools.redaccion.rcd.qt_window import DemolitionDialogQt
             from tools._shared.budget_sources import TRANSPORT_PREFIX
 
             self.assertFalse(tool.findChildren(QPlainTextEdit))
@@ -1194,8 +1194,8 @@ class BudgetQtWindowTests(unittest.TestCase):
 
     def test_rcd_facility_catalog_filters_edits_and_saves_project_copies(self) -> None:
         """Añade y edita centros reutilizables sin perder selecciones al filtrar."""
-        from tools.rcd import RcdState
-        from tools.rcd.facilities_qt import FacilitiesTab, FacilityDialog
+        from tools.redaccion.rcd import RcdState
+        from tools.redaccion.rcd.facilities_qt import FacilitiesTab, FacilityDialog
 
         with tempfile.TemporaryDirectory() as directory, patch(
             "budget_qt_window.user_data_directory", return_value=Path(directory)
@@ -1284,8 +1284,8 @@ class BudgetQtWindowTests(unittest.TestCase):
         from odt_reports import _new_report, _tag
         from tools._shared.document_layout import template_paragraph_styles
         from tools._library_editor_qt import LibraryEditorQt
-        from tools.rcd import write_report
-        from tools.rcd.document import LIBRARY_PATH
+        from tools.redaccion.rcd import write_report
+        from tools.redaccion.rcd.document import LIBRARY_PATH
 
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
@@ -1293,8 +1293,8 @@ class BudgetQtWindowTests(unittest.TestCase):
             shutil.copyfile(LIBRARY_PATH, library)
             with (
                 patch("budget_qt_window.user_data_directory", return_value=folder),
-                patch("tools.rcd.qt_window.LIBRARY_PATH", library),
-                patch("tools.rcd.document.LIBRARY_PATH", library),
+                patch("tools.redaccion.rcd.qt_window.LIBRARY_PATH", library),
+                patch("tools.redaccion.rcd.document.LIBRARY_PATH", library),
                 patch.object(QMessageBox, "critical") as error,
                 patch.object(QMessageBox, "information"),
             ):
@@ -1309,7 +1309,7 @@ class BudgetQtWindowTests(unittest.TestCase):
                     )
                     window._open_tool("rcd")
                     tool = window._project_windows[-1]
-                    from tools.rcd import WASTES
+                    from tools.redaccion.rcd import WASTES
 
                     waste_key = next(key for key, _, code, *_ in WASTES if code == "17 01 01")
                     metal_key = next(key for key, group, *_ in WASTES if group == "metals")
@@ -1557,22 +1557,22 @@ class BudgetQtWindowTests(unittest.TestCase):
                 proposal = tool.open_proposal()
                 original = list(window.budget_items)
                 with patch.object(proposal, "create_chapter") as create, patch(
-                    "tools.safety_health.qt_window.study_work_units", return_value=[]
+                    "tools.redaccion.safety_health.qt_window.study_work_units", return_value=[]
                 ), patch(
-                    "tools.safety_health.qt_window.review_context", return_value="context"
+                    "tools.redaccion.safety_health.qt_window.review_context", return_value="context"
                 ), patch(
-                    "tools.safety_health.qt_window.restore_review", return_value={"context": "context"}
+                    "tools.redaccion.safety_health.qt_window.restore_review", return_value={"context": "context"}
                 ), patch(
-                    "tools.safety_health.qt_window.study_technical_review",
+                    "tools.redaccion.safety_health.qt_window.study_technical_review",
                     return_value=("context", {}, [])
                 ), patch(
-                    "tools.safety_health.qt_window.technical_review_confirmed", return_value=True
+                    "tools.redaccion.safety_health.qt_window.technical_review_confirmed", return_value=True
                 ), patch(
-                    "tools.safety_health.qt_window.get_document_save_path", return_value=(Path(directory) / "test.odt", "odt")
+                    "tools.redaccion.safety_health.qt_window.get_document_save_path", return_value=(Path(directory) / "test.odt", "odt")
                 ), patch(
-                    "tools.safety_health.qt_window.write_study_report", return_value=()
+                    "tools.redaccion.safety_health.qt_window.write_study_report", return_value=()
                 ) as write, patch(
-                    "tools.safety_health.qt_window.QMessageBox.information"
+                    "tools.redaccion.safety_health.qt_window.QMessageBox.information"
                 ):
                     proposal.generate_report()
                 create.assert_not_called()
@@ -1798,7 +1798,7 @@ class BudgetQtWindowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch(
             "budget_qt_window.user_data_directory", return_value=Path(directory)
         ), patch(
-            "tools.safety_health.drawings.user_library_directory",
+            "tools.redaccion.safety_health.drawings.user_library_directory",
             return_value=Path(directory) / "biblioteca",
         ):
             window = BudgetMainWindow()
@@ -1875,7 +1875,7 @@ class BudgetQtWindowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch(
             "budget_qt_window.user_data_directory", return_value=Path(directory)
         ), patch(
-            "tools.safety_health.drawings.user_library_directory",
+            "tools.redaccion.safety_health.drawings.user_library_directory",
             return_value=Path(directory) / "biblioteca",
         ):
             window = BudgetMainWindow()
@@ -1959,7 +1959,7 @@ class BudgetQtWindowTests(unittest.TestCase):
 
     def test_pptp_qt_generates_selected_format_atomically(self) -> None:
         """Genera PDF y ODT mediante un temporal con la extensión elegida."""
-        from tools.pptp.document import write_document
+        from tools.redaccion.pptp.document import write_document
 
         with tempfile.TemporaryDirectory() as directory, patch(
             "budget_qt_window.user_data_directory", return_value=Path(directory)
@@ -1981,9 +1981,9 @@ class BudgetQtWindowTests(unittest.TestCase):
                         tool.variables["plazo_ejecucion"].setText("18 meses")
                         tool.summary.setPlainText("Resumen de obra")
                         with (
-                            patch("tools.pptp.qt_window.get_document_save_path",
+                            patch("tools.redaccion.pptp.qt_window.get_document_save_path",
                                   return_value=(target, output_format)),
-                            patch("tools.pptp.qt_window.write_document", wraps=write_document) as writer,
+                            patch("tools.redaccion.pptp.qt_window.write_document", wraps=write_document) as writer,
                             patch.object(window, "save_project", return_value=True),
                             patch.object(QMessageBox, "information"),
                         ):
@@ -2116,6 +2116,8 @@ class BudgetQtWindowTests(unittest.TestCase):
             self.assertTrue(window.description.isReadOnly())
             self.assertFalse(window._budget_toolbar.isEnabled())
             self.assertFalse(window._tools_menu.isEnabled())
+            self.assertFalse(window._tracking_menu.isEnabled())
+            self.assertFalse(window._utilities_menu.isEnabled())
             self.assertFalse(window.save_project())
             window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0))
             with patch.object(window, "rename_chapter") as edit:
@@ -2125,6 +2127,8 @@ class BudgetQtWindowTests(unittest.TestCase):
                 window.new_project()
             self.assertFalse(window.certification_read_only)
             self.assertTrue(window._budget_toolbar.isEnabled())
+            self.assertTrue(window._tracking_menu.isEnabled())
+            self.assertTrue(window._utilities_menu.isEnabled())
             window.budget_items = [ProjectItem("P", "CAP#", "m", "Partida", 100, 10)]
             window.chapter_order = ["CAP#"]
             window._open_tool("certifications")
@@ -2686,8 +2690,8 @@ class BudgetQtWindowTests(unittest.TestCase):
         from zipfile import ZipFile
 
         from pypdf import PdfReader
-        from tools.certifications import economic_months, planned_monthly_amounts
-        from tools.planning.document import write_planning_report
+        from tools.seguimiento.certifications import economic_months, planned_monthly_amounts
+        from tools.redaccion.planning.document import write_planning_report
 
         with tempfile.TemporaryDirectory() as directory, patch(
             "budget_qt_window.user_data_directory", return_value=Path(directory)
@@ -2726,7 +2730,7 @@ class BudgetQtWindowTests(unittest.TestCase):
                         text = " ".join(ET.fromstring(archive.read("content.xml")).itertext())
                 self.assertIn("[Tramo norte]", text)
                 self.assertIn("[Tramo sur]", text)
-            with patch("tools.planning.qt_window.tempfile.gettempdir", return_value=directory):
+            with patch("tools.redaccion.planning.qt_window.tempfile.gettempdir", return_value=directory):
                 png, pdf = tool._generate_figure()
                 self.assertTrue(png.is_file())
                 self.assertTrue(pdf.is_file())
@@ -2923,12 +2927,8 @@ class BudgetQtWindowTests(unittest.TestCase):
             try:
                 window.show()
                 self.application.processEvents()
-                menu = next(
-                    action.menu()
-                    for action in window.menuBar().actions()
-                    if action.text() == "Herramientas"
-                )
-                entries = menu.actions()
+                menus = {action.text(): action.menu() for action in window.menuBar().actions()}
+                entries = menus["Redacción"].actions() + menus["Seguimiento"].actions()
                 self.assertTrue(entries)
                 icons = {}
                 for entry in entries:
@@ -2941,6 +2941,44 @@ class BudgetQtWindowTests(unittest.TestCase):
                     icons["Certificaciones"],
                     icons["PPTP (BCCA · Junta de Andalucía)"],
                 )
+            finally:
+                window.close()
+                self.application.processEvents()
+
+    def test_tool_menus_group_and_open_tracking_tools(self) -> None:
+        """Agrupa las herramientas de seguimiento y conserva sus acciones."""
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("budget_qt_window.user_data_directory", return_value=Path(directory)),
+        ):
+            window = BudgetMainWindow()
+            try:
+                actions = window.menuBar().actions()
+                labels = [action.text() for action in actions]
+                index = labels.index("Redacción")
+                self.assertEqual(
+                    labels[index:index + 4],
+                    ["Redacción", "Seguimiento", "Utilidades", "Consultas"],
+                )
+                drafting = actions[index].menu().actions()
+                tracking = actions[index + 1].menu().actions()
+                self.assertEqual(
+                    {action.text() for action in tracking},
+                    {"Certificaciones", "Facturación"},
+                )
+                self.assertTrue(drafting)
+                self.assertFalse({"Certificaciones", "Facturación"} & {action.text() for action in drafting})
+                self.assertEqual(
+                    [action.text() for action in actions[index + 2].menu().actions()],
+                    ["Documentación SDA"],
+                )
+                with patch.object(window, "_open_tool") as open_tool:
+                    for action in tracking:
+                        action.trigger()
+                    self.assertEqual(
+                        {call.args[0] for call in open_tool.call_args_list},
+                        {"certifications", "invoicing"},
+                    )
             finally:
                 window.close()
                 self.application.processEvents()
@@ -3061,7 +3099,7 @@ class BudgetQtWindowTests(unittest.TestCase):
 
                 def import_without_quality(name, *args, **kwargs):
                     """Simula que el instalador no incluyó el módulo de calidad."""
-                    if name.startswith("tools.quality_assurance"):
+                    if name.startswith("tools.redaccion.quality_assurance"):
                         raise ModuleNotFoundError(name)
                     return real_import(name, *args, **kwargs)
 

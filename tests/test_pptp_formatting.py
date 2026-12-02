@@ -10,7 +10,7 @@ from pypdf import PdfReader
 from budget_reports import ReportSettings
 from odt_reports import _tag
 from tests._report_template import write_report_template
-from tools.pptp.document import text_blocks, write_document
+from tools.redaccion.pptp.document import text_blocks, write_document
 
 
 class PptpFormattingTests(unittest.TestCase):

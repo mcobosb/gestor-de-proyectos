@@ -31,28 +31,44 @@ Name: "custom"; Description: "Instalación personalizada"; Flags: iscustom
 
 [Components]
 Name: "core"; Description: "Programa base y catálogos de consulta"; Types: full compact custom; Flags: fixed
-Name: "quality_assurance"; Description: "Aseguramiento de la calidad"; Types: full; Flags: disablenouninstallwarning
-Name: "price_justification"; Description: "Justificación de precios"; Types: full; Flags: disablenouninstallwarning
-Name: "rcd"; Description: "RCDs (cruce LER–BCCA2023 opcional)"; Types: full; Flags: disablenouninstallwarning
-Name: "safety_health"; Description: "Seguridad y Salud (correspondencias automáticas: usar BCCA)"; Types: full; Flags: disablenouninstallwarning
-Name: "pptp"; Description: "PPTP (correspondencias automáticas: usar BCCA)"; Types: full; Flags: disablenouninstallwarning
-Name: "planning"; Description: "Planificación"; Types: full; Flags: disablenouninstallwarning
-Name: "certifications"; Description: "Certificaciones"; Types: full; Flags: disablenouninstallwarning
-Name: "invoicing"; Description: "Facturación"; Types: full; Flags: disablenouninstallwarning
+Name: "redaccion"; Description: "Redacción"; Types: full
+Name: "redaccion\quality_assurance"; Description: "Aseguramiento de la calidad"; Types: full; Flags: disablenouninstallwarning
+Name: "redaccion\price_justification"; Description: "Justificación de precios"; Types: full; Flags: disablenouninstallwarning
+Name: "redaccion\rcd"; Description: "RCDs (cruce LER–BCCA2023 opcional)"; Types: full; Flags: disablenouninstallwarning
+Name: "redaccion\safety_health"; Description: "Seguridad y Salud (correspondencias automáticas: usar BCCA)"; Types: full; Flags: disablenouninstallwarning
+Name: "redaccion\pptp"; Description: "PPTP (correspondencias automáticas: usar BCCA)"; Types: full; Flags: disablenouninstallwarning
+Name: "redaccion\planning"; Description: "Planificación"; Types: full; Flags: disablenouninstallwarning
+Name: "seguimiento"; Description: "Seguimiento"; Types: full
+Name: "seguimiento\certifications"; Description: "Certificaciones"; Types: full; Flags: disablenouninstallwarning
+Name: "seguimiento\invoicing"; Description: "Facturación"; Types: full; Flags: disablenouninstallwarning
+
+Name: "utilidades"; Description: "Utilidades"; Types: full
+Name: "utilidades\sda"; Description: "Documentación SDA"; Types: full; Flags: disablenouninstallwarning
 
 [Tasks]
 Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; GroupDescription: "Accesos directos:"; Flags: unchecked
 
 [InstallDelete]
 ; Retira solo la entrada compilada de módulos desmarcados en una actualización.
-Type: files; Name: "{app}\tools\quality_assurance\__init__*.pyd"; Components: not quality_assurance
-Type: files; Name: "{app}\tools\price_justification\__init__*.pyd"; Components: not price_justification
-Type: files; Name: "{app}\tools\rcd\__init__*.pyd"; Components: not rcd
-Type: files; Name: "{app}\tools\safety_health\__init__*.pyd"; Components: not safety_health
-Type: files; Name: "{app}\tools\pptp\__init__*.pyd"; Components: not pptp
-Type: files; Name: "{app}\tools\planning\__init__*.pyd"; Components: not planning
-Type: files; Name: "{app}\tools\certifications\__init__*.pyd"; Components: not certifications
-Type: files; Name: "{app}\tools\invoicing\__init__*.pyd"; Components: not invoicing
+Type: files; Name: "{app}\tools\redaccion\quality_assurance\__init__*.pyd"; Components: not redaccion\quality_assurance
+Type: files; Name: "{app}\tools\redaccion\price_justification\__init__*.pyd"; Components: not redaccion\price_justification
+Type: files; Name: "{app}\tools\redaccion\rcd\__init__*.pyd"; Components: not redaccion\rcd
+Type: files; Name: "{app}\tools\redaccion\safety_health\__init__*.pyd"; Components: not redaccion\safety_health
+Type: files; Name: "{app}\tools\redaccion\pptp\__init__*.pyd"; Components: not redaccion\pptp
+Type: files; Name: "{app}\tools\redaccion\planning\__init__*.pyd"; Components: not redaccion\planning
+Type: files; Name: "{app}\tools\seguimiento\certifications\__init__*.pyd"; Components: not seguimiento\certifications
+Type: files; Name: "{app}\tools\seguimiento\invoicing\__init__*.pyd"; Components: not seguimiento\invoicing
+Type: files; Name: "{app}\tools\utilidades\sda\__init__*.pyd"; Components: not utilidades\sda
+; Desactiva las entradas antiguas sin borrar bibliotecas ni otros datos.
+Type: files; Name: "{app}\tools\document_structure\__init__*.pyd"
+Type: files; Name: "{app}\tools\quality_assurance\__init__*.pyd"
+Type: files; Name: "{app}\tools\price_justification\__init__*.pyd"
+Type: files; Name: "{app}\tools\rcd\__init__*.pyd"
+Type: files; Name: "{app}\tools\safety_health\__init__*.pyd"
+Type: files; Name: "{app}\tools\pptp\__init__*.pyd"
+Type: files; Name: "{app}\tools\planning\__init__*.pyd"
+Type: files; Name: "{app}\tools\certifications\__init__*.pyd"
+Type: files; Name: "{app}\tools\invoicing\__init__*.pyd"
 
 [Files]
 #define AppDist "..\build\nuitka\bc3_gui.dist"
@@ -60,18 +76,27 @@ Source: "{#AppDist}\*"; DestDir: "{app}"; Excludes: "\tools\*"; Flags: ignorever
 Source: "{#AppDist}\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion; Components: core
 Source: "{#AppDist}\tools\_shared\*"; DestDir: "{app}\tools\_shared"; Flags: ignoreversion recursesubdirs; Components: core
 Source: "{#AppDist}\tools\bim\*"; DestDir: "{app}\tools\bim"; Flags: ignoreversion recursesubdirs; Components: core
-Source: "{#AppDist}\tools\document_structure\*"; DestDir: "{app}\tools\document_structure"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: core
+Source: "{#AppDist}\tools\redaccion\*"; DestDir: "{app}\tools\redaccion"; Flags: ignoreversion; Components: core
+Source: "{#AppDist}\tools\seguimiento\*"; DestDir: "{app}\tools\seguimiento"; Flags: ignoreversion; Components: core
+Source: "{#AppDist}\tools\utilidades\*"; DestDir: "{app}\tools\utilidades"; Flags: ignoreversion; Components: core
+Source: "{#AppDist}\tools\redaccion\document_structure\*"; DestDir: "{app}\tools\redaccion\document_structure"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: core
 ; Consultas utiliza estos CSV aun cuando no estén instalados PPTP o Seguridad y Salud.
-Source: "{#AppDist}\tools\pptp\docs\unes.csv"; DestDir: "{app}\tools\pptp\docs"; Flags: ignoreversion; Components: core
-Source: "{#AppDist}\tools\safety_health\datos\ntps.csv"; DestDir: "{app}\tools\safety_health\datos"; Flags: ignoreversion; Components: core
-Source: "{#AppDist}\tools\quality_assurance\*"; DestDir: "{app}\tools\quality_assurance"; Flags: ignoreversion recursesubdirs; Components: quality_assurance
-Source: "{#AppDist}\tools\price_justification\*"; DestDir: "{app}\tools\price_justification"; Flags: ignoreversion recursesubdirs; Components: price_justification
-Source: "{#AppDist}\tools\rcd\*"; DestDir: "{app}\tools\rcd"; Flags: ignoreversion recursesubdirs; Components: rcd
-Source: "{#AppDist}\tools\safety_health\*"; DestDir: "{app}\tools\safety_health"; Excludes: "\datos\ntps.csv"; Flags: ignoreversion recursesubdirs; Components: safety_health
-Source: "{#AppDist}\tools\pptp\*"; DestDir: "{app}\tools\pptp"; Excludes: "\docs\unes.csv"; Flags: ignoreversion recursesubdirs; Components: pptp
-Source: "{#AppDist}\tools\planning\*"; DestDir: "{app}\tools\planning"; Flags: ignoreversion recursesubdirs; Components: planning
-Source: "{#AppDist}\tools\certifications\*"; DestDir: "{app}\tools\certifications"; Flags: ignoreversion recursesubdirs; Components: certifications
-Source: "{#AppDist}\tools\invoicing\*"; DestDir: "{app}\tools\invoicing"; Flags: ignoreversion recursesubdirs; Components: invoicing
+Source: "{#AppDist}\tools\redaccion\pptp\docs\unes.csv"; DestDir: "{app}\tools\redaccion\pptp\docs"; Flags: ignoreversion; Components: core
+Source: "{#AppDist}\tools\redaccion\safety_health\datos\ntps.csv"; DestDir: "{app}\tools\redaccion\safety_health\datos"; Flags: ignoreversion; Components: core
+Source: "{#AppDist}\tools\redaccion\quality_assurance\*"; DestDir: "{app}\tools\redaccion\quality_assurance"; Excludes: "\BIBLIOTECA.zip"; Flags: ignoreversion recursesubdirs; Components: redaccion\quality_assurance
+Source: "{#AppDist}\tools\redaccion\price_justification\*"; DestDir: "{app}\tools\redaccion\price_justification"; Excludes: "\BIBLIOTECA.zip"; Flags: ignoreversion recursesubdirs; Components: redaccion\price_justification
+Source: "{#AppDist}\tools\redaccion\rcd\*"; DestDir: "{app}\tools\redaccion\rcd"; Excludes: "\BIBLIOTECA.zip"; Flags: ignoreversion recursesubdirs; Components: redaccion\rcd
+Source: "{#AppDist}\tools\redaccion\safety_health\*"; DestDir: "{app}\tools\redaccion\safety_health"; Excludes: "\datos\ntps.csv,\BIBLIOTECA.zip"; Flags: ignoreversion recursesubdirs; Components: redaccion\safety_health
+Source: "{#AppDist}\tools\redaccion\pptp\*"; DestDir: "{app}\tools\redaccion\pptp"; Excludes: "\docs\unes.csv,\BIBLIOTECA.zip"; Flags: ignoreversion recursesubdirs; Components: redaccion\pptp
+Source: "{#AppDist}\tools\redaccion\quality_assurance\BIBLIOTECA.zip"; DestDir: "{app}\tools\redaccion\quality_assurance"; Flags: onlyifdoesntexist; Components: redaccion\quality_assurance
+Source: "{#AppDist}\tools\redaccion\price_justification\BIBLIOTECA.zip"; DestDir: "{app}\tools\redaccion\price_justification"; Flags: onlyifdoesntexist; Components: redaccion\price_justification
+Source: "{#AppDist}\tools\redaccion\rcd\BIBLIOTECA.zip"; DestDir: "{app}\tools\redaccion\rcd"; Flags: onlyifdoesntexist; Components: redaccion\rcd
+Source: "{#AppDist}\tools\redaccion\safety_health\BIBLIOTECA.zip"; DestDir: "{app}\tools\redaccion\safety_health"; Flags: onlyifdoesntexist; Components: redaccion\safety_health
+Source: "{#AppDist}\tools\redaccion\pptp\BIBLIOTECA.zip"; DestDir: "{app}\tools\redaccion\pptp"; Flags: onlyifdoesntexist; Components: redaccion\pptp
+Source: "{#AppDist}\tools\redaccion\planning\*"; DestDir: "{app}\tools\redaccion\planning"; Flags: ignoreversion recursesubdirs; Components: redaccion\planning
+Source: "{#AppDist}\tools\seguimiento\certifications\*"; DestDir: "{app}\tools\seguimiento\certifications"; Flags: ignoreversion recursesubdirs; Components: seguimiento\certifications
+Source: "{#AppDist}\tools\seguimiento\invoicing\*"; DestDir: "{app}\tools\seguimiento\invoicing"; Flags: ignoreversion recursesubdirs; Components: seguimiento\invoicing
+Source: "{#AppDist}\tools\utilidades\sda\*"; DestDir: "{app}\tools\utilidades\sda"; Flags: ignoreversion recursesubdirs; Components: utilidades\sda
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\MANUAL_USUARIO.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
@@ -81,3 +106,28 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExecutable}"; WorkingDir
 
 [Run]
 Filename: "{app}\{#AppExecutable}"; WorkingDir: "{app}"; Description: "Iniciar {#AppName}"; Flags: postinstall nowait skipifsilent
+
+[Code]
+procedure PreserveLibrary(const ModuleName: String);
+var
+  OldPath, NewDir, NewPath: String;
+begin
+  OldPath := ExpandConstant('{app}\tools\') + ModuleName + '\BIBLIOTECA.zip';
+  NewDir := ExpandConstant('{app}\tools\redaccion\') + ModuleName;
+  NewPath := NewDir + '\BIBLIOTECA.zip';
+  if FileExists(OldPath) and not FileExists(NewPath) then begin
+    if not ForceDirectories(NewDir) or not FileCopy(OldPath, NewPath, True) then
+      RaiseException('No se pudo conservar la biblioteca existente: ' + OldPath);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then begin
+    PreserveLibrary('quality_assurance');
+    PreserveLibrary('price_justification');
+    PreserveLibrary('rcd');
+    PreserveLibrary('safety_health');
+    PreserveLibrary('pptp');
+  end;
+end;

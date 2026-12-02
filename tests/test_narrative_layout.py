@@ -21,17 +21,17 @@ from tools._shared.document_layout import (
     LIST_INDENT, TABLE_HEADER_BACKGROUND, template_paragraph_styles,
 )
 from tools._shared.scheduling import PlanActivity, PlanParams
-from tools.document_structure.generation import _write_catalog_document, _write_memory_document
-from tools.document_structure.office import _master_link, write_project_master
-from tools.planning.document import write_planning_report
-from tools.pptp.document import write_document as write_pptp_document
-from tools.price_justification.document import LISTINGS, _write_odt as write_prices_odt
-from tools.quality_assurance.document import _write_odt as write_quality_odt
-from tools.quality_assurance.document import _write_pdf as write_quality_pdf
-from tools.rcd.document import DESCRIPTION_HEADING, StudyTable, _write_odt as write_rcd_odt
-from tools.rcd.document import _write_pdf as write_rcd_pdf
-from tools.safety_health import write_study_report
-from tools.safety_health.document import (
+from tools.redaccion.document_structure.generation import _write_catalog_document, _write_memory_document
+from tools.redaccion.document_structure.office import _master_link, write_project_master
+from tools.redaccion.planning.document import write_planning_report
+from tools.redaccion.pptp.document import write_document as write_pptp_document
+from tools.redaccion.price_justification.document import LISTINGS, _write_odt as write_prices_odt
+from tools.redaccion.quality_assurance.document import _write_odt as write_quality_odt
+from tools.redaccion.quality_assurance.document import _write_pdf as write_quality_pdf
+from tools.redaccion.rcd.document import DESCRIPTION_HEADING, StudyTable, _write_odt as write_rcd_odt
+from tools.redaccion.rcd.document import _write_pdf as write_rcd_pdf
+from tools.redaccion.safety_health import write_study_report
+from tools.redaccion.safety_health.document import (
     _Block, _StudyContent, _pdf_blue_table, _write_odt as write_safety_odt,
 )
 
@@ -41,9 +41,9 @@ class NarrativeLayoutTests(unittest.TestCase):
 
     def test_narrative_table_fonts_do_not_inherit_body_typography(self):
         """Las tablas de anejos mantienen Arial Narrow salvo ajuste específico."""
-        from tools.pptp.sheet_index import SheetIndexRow, write_odt_index
-        from tools.price_justification.document import _add_odt_table_styles
-        from tools.safety_health.document import _add_odt_blue_table_styles
+        from tools.redaccion.pptp.sheet_index import SheetIndexRow, write_odt_index
+        from tools.redaccion.price_justification.document import _add_odt_table_styles
+        from tools.redaccion.safety_health.document import _add_odt_blue_table_styles
 
         for table_font in (None, "Courier New"):
             with self.subTest(table_font=table_font), TemporaryDirectory() as folder:
@@ -549,7 +549,7 @@ class NarrativeLayoutTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             for output in ("odt", "pdf"):
                 target = Path(folder) / f"safety.{output}"
-                with patch("tools.safety_health.document._build_study_content", return_value=content):
+                with patch("tools.redaccion.safety_health.document._build_study_content", return_value=content):
                     write_study_report(app, target)
                 if output == "odt":
                     with ZipFile(target) as archive:
@@ -749,7 +749,7 @@ class NarrativeLayoutTests(unittest.TestCase):
                         ("Aviso",),
                     )
                     target = Path(folder) / f"safety.{output}"
-                    with patch("tools.safety_health.document._build_study_content", return_value=content):
+                    with patch("tools.redaccion.safety_health.document._build_study_content", return_value=content):
                         self.assertEqual(write_study_report(app, target), ("Aviso",))
                     if output == "odt":
                         with ZipFile(target) as archive:

@@ -26,7 +26,7 @@ from bc3_gui import (
     parse_float,
     parse_measurement_lines,
 )
-from tools.certifications import (
+from tools.seguimiento.certifications import (
     EconomicMonth,
     certification_report_html,
     economic_months,
@@ -1775,8 +1775,8 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
                 before = self.app._project_payload()
                 with (
                     patch("bc3_gui.messagebox.showwarning") as warning,
-                    patch("tools.rcd.RcdWindow") as rcd_window,
-                    patch("tools.safety_health.SafetyHealthWindow") as safety_window,
+                    patch("tools.redaccion.rcd.RcdWindow") as rcd_window,
+                    patch("tools.redaccion.safety_health.SafetyHealthWindow") as safety_window,
                 ):
                     (self.app.open_rcds if tool == "rcd" else self.app.open_safety_health)()
                 warning.assert_not_called()
@@ -1822,7 +1822,7 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
     def test_recreating_safety_after_deleting_its_last_item_and_reloading(self):
         """Recreate a deleted safety budget even when its chapter and review survive."""
         from decimal import Decimal
-        from tools.safety_health import SafetyLine, serialize_state
+        from tools.redaccion.safety_health import SafetyLine, serialize_state
 
         self.app.budget_items = [
             ProjectItem("BASE", "01#", "ud", "Obra", unit_price=1000),
@@ -1888,7 +1888,7 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
     def test_safety_review_roundtrip_opens_saved_selection_without_recalculation(self):
         """Restore selected and excluded lines and percentage without reading the matrix."""
         from decimal import Decimal
-        from tools.safety_health import SafetyLine, synchronize_budget
+        from tools.redaccion.safety_health import SafetyLine, synchronize_budget
 
         self.app.budget_items = [ProjectItem("P", "01#", "ud", "Obra", unit_price=1000)]
         self.app.chapter_order = ["01#"]
@@ -1904,8 +1904,8 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
         self.assertTrue(self.app._write_project_file(path))
         before = self.app._project_payload()
         with (
-            patch("tools.safety_health.proposed_lines", side_effect=AssertionError("matrix read")),
-            patch("tools.safety_health.synchronize_budget", side_effect=AssertionError("recalculation")),
+            patch("tools.redaccion.safety_health.proposed_lines", side_effect=AssertionError("matrix read")),
+            patch("tools.redaccion.safety_health.synchronize_budget", side_effect=AssertionError("recalculation")),
         ):
             self.assertTrue(self.app._load_project_file(path))
             loaded = self.app._capture_project_state()
@@ -1964,8 +1964,8 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
     def test_safety_work_summary_starts_from_pptp_and_survives_review_and_reload(self):
         """Edita el resumen sin tocar PPTP ni partidas y conserva la revision con el proyecto."""
         from decimal import Decimal
-        from tools.safety_health import SafetyLine
-        from tools.pptp.document import VARIABLES
+        from tools.redaccion.safety_health import SafetyLine
+        from tools.redaccion.pptp.document import VARIABLES
 
         self.app.budget_items = [ProjectItem("BASE", "01#", "ud", "Obra", unit_price=1000)]
         self.app.chapter_order = ["01#"]
@@ -2009,7 +2009,7 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
     def test_sicess_centers_survive_safety_accept_and_project_reload(self):
         """Save structured centers and reopen the same mode without budget mutations."""
         from decimal import Decimal
-        from tools.safety_health import SafetyLine, serialize_state
+        from tools.redaccion.safety_health import SafetyLine, serialize_state
 
         self.app.budget_items = [ProjectItem("BASE", "01#", "ud", "Obra", unit_price=1000)]
         self.app.chapter_order = ["01#"]
@@ -2042,8 +2042,8 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
     def test_external_conditions_are_editable_and_survive_budget_and_project_reload(self):
         """Guarda texto y aplicabilidad sin asignar automaticamente condiciones pendientes."""
         from decimal import Decimal
-        from tools.safety_health import SafetyLine
-        from tools.safety_health.external_conditions import ExternalConditionsEditor
+        from tools.redaccion.safety_health import SafetyLine
+        from tools.redaccion.safety_health.external_conditions import ExternalConditionsEditor
 
         self.app.budget_items = [ProjectItem("BASE", "01#", "ud", "Obra", unit_price=1000)]
         self.app.chapter_order = ["01#"]
@@ -2104,7 +2104,7 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
         self.app.chapter_titles = {"SS#": "SEGURIDAD Y SALUD"}
         self.app.refresh_budget_tree()
         before = self.app._project_payload()
-        with patch("tools.safety_health.proposed_lines", side_effect=AssertionError("matrix read")):
+        with patch("tools.redaccion.safety_health.proposed_lines", side_effect=AssertionError("matrix read")):
             self.app.open_safety_health()
         window = self.app._safety_health_window
         self.assertEqual(window.lines[0].price, 11)
@@ -2113,7 +2113,7 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
 
     def test_rcd_json_opens_saved_inputs_without_recalculating_generated_budget(self):
         """Opening saved RCD data must not invoke initial recovery or calculation."""
-        from tools.rcd import RcdState, synchronize_budget
+        from tools.redaccion.rcd import RcdState, synchronize_budget
 
         self.app.budget_items = [ProjectItem("P", "01#", "ud", "Obra", unit_price=1000)]
         self.app.chapter_order = ["01#"]
@@ -2125,9 +2125,9 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
         self.assertTrue(self.app._write_project_file(path))
         before = self.app._project_payload()
         with (
-            patch("tools.rcd.initial_state", side_effect=AssertionError("initial recovery")),
-            patch("tools.rcd.calculate", side_effect=AssertionError("calculation")),
-            patch("tools.rcd.synchronize_budget", side_effect=AssertionError("budget sync")),
+            patch("tools.redaccion.rcd.initial_state", side_effect=AssertionError("initial recovery")),
+            patch("tools.redaccion.rcd.calculate", side_effect=AssertionError("calculation")),
+            patch("tools.redaccion.rcd.synchronize_budget", side_effect=AssertionError("budget sync")),
         ):
             self.assertTrue(self.app._load_project_file(path))
             loaded = self.app._capture_project_state()
@@ -2143,7 +2143,7 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
     def test_safety_review_participates_in_undo_and_new_project_reset(self):
         """Undo accepted safety reviews and clear them when starting another project."""
         from decimal import Decimal
-        from tools.safety_health import SafetyLine, synchronize_budget
+        from tools.redaccion.safety_health import SafetyLine, synchronize_budget
 
         self.prepare_history()
         lines = [SafetyLine("A", "ud", "Protección", Decimal("12"), Decimal("3"))]
@@ -2165,7 +2165,7 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
 
     def test_external_chapter_is_not_synced_on_save_even_with_stale_rcd_state(self):
         """A saved estimate must not override a separately imported waste chapter."""
-        from tools.rcd import RcdState
+        from tools.redaccion.rcd import RcdState
 
         self.app.budget_items = [
             ProjectItem("P", "RCD#", "ud", "Importado", unit_price=321, source="BC3"),
@@ -2177,7 +2177,7 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
         )
         self.app.chapter_order.append("OLD#")
         before = self.app._project_payload()["items"]
-        with patch("tools.rcd.synchronize_budget", side_effect=AssertionError("budget sync")):
+        with patch("tools.redaccion.rcd.synchronize_budget", side_effect=AssertionError("budget sync")):
             self.assertTrue(self.app._write_project_file(self.directory / "external.json"))
         self.assertEqual(self.app._project_payload()["items"], before)
 
@@ -3294,8 +3294,8 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
             with self.subTest(name=name):
                 target = self.directory / f"{name}.pdf"
                 with (
-                    patch("tools.certifications.filedialog.asksaveasfilename", return_value=str(target)),
-                    patch("tools.certifications.os.startfile") as open_pdf,
+                    patch("tools.seguimiento.certifications.filedialog.asksaveasfilename", return_value=str(target)),
+                    patch("tools.seguimiento.certifications.os.startfile") as open_pdf,
                 ):
                     window.generate_template_report(name)
                     open_pdf.assert_called_once_with(str(target))
@@ -3329,8 +3329,8 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
         window.selected_certification_month = 0
         target = self.directory / "certification.odt"
         with (
-            patch("tools.certifications.filedialog.asksaveasfilename", return_value=str(target)) as dialog,
-            patch("tools.certifications.os.startfile") as open_odt,
+            patch("tools.seguimiento.certifications.filedialog.asksaveasfilename", return_value=str(target)) as dialog,
+            patch("tools.seguimiento.certifications.os.startfile") as open_odt,
         ):
             window.generate_template_report(CERTIFICATION_REPORT_NAMES[1])
             self.assertEqual(dialog.call_args.kwargs["defaultextension"], ".odt")
@@ -3364,8 +3364,8 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
             self.app.report_settings.output_format = extension
             target = self.directory / f"deviations.{extension}"
             with (
-                patch("tools.certifications.filedialog.asksaveasfilename", return_value=str(target)) as dialog,
-                patch("tools.certifications.os.startfile") as open_report,
+                patch("tools.seguimiento.certifications.filedialog.asksaveasfilename", return_value=str(target)) as dialog,
+                patch("tools.seguimiento.certifications.os.startfile") as open_report,
             ):
                 button.invoke()
             self.assertEqual(dialog.call_args.kwargs["defaultextension"], "." + extension)
@@ -3382,8 +3382,8 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
         """Allow uncertified months, respect cancellation and preserve existing files on error."""
         window = self.certification_window()
         with (
-            patch("tools.certifications.messagebox.showwarning") as warning,
-            patch("tools.certifications.filedialog.asksaveasfilename", return_value="") as dialog,
+            patch("tools.seguimiento.certifications.messagebox.showwarning") as warning,
+            patch("tools.seguimiento.certifications.filedialog.asksaveasfilename", return_value="") as dialog,
         ):
             window.generate_certification_report()
             warning.assert_called_once()
@@ -3393,17 +3393,17 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
             dialog.assert_called_once()
         target = self.directory / "pending.pdf"
         with (
-            patch("tools.certifications.filedialog.asksaveasfilename", return_value=str(target)),
-            patch("tools.certifications.os.startfile"),
+            patch("tools.seguimiento.certifications.filedialog.asksaveasfilename", return_value=str(target)),
+            patch("tools.seguimiento.certifications.os.startfile"),
         ):
             window.generate_certification_report()
         self.assertTrue(target.is_file())
         original = target.read_bytes()
         window.plan[0][0] = float("nan")
         with (
-            patch("tools.certifications.filedialog.asksaveasfilename", return_value=str(target)),
-            patch("tools.certifications.messagebox.showerror") as error,
-            patch("tools.certifications.os.startfile") as open_report,
+            patch("tools.seguimiento.certifications.filedialog.asksaveasfilename", return_value=str(target)),
+            patch("tools.seguimiento.certifications.messagebox.showerror") as error,
+            patch("tools.seguimiento.certifications.os.startfile") as open_report,
         ):
             window.generate_certification_report()
         error.assert_called_once()
@@ -3416,9 +3416,9 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
         window = self.certification_window()
         target = self.directory / "certification.pdf"
         with (
-            patch("tools.certifications.messagebox.showwarning") as warning,
-            patch("tools.certifications.messagebox.showinfo") as info,
-            patch("tools.certifications.filedialog.asksaveasfilename", return_value="") as dialog,
+            patch("tools.seguimiento.certifications.messagebox.showwarning") as warning,
+            patch("tools.seguimiento.certifications.messagebox.showinfo") as info,
+            patch("tools.seguimiento.certifications.filedialog.asksaveasfilename", return_value="") as dialog,
         ):
             window.generate_template_report(CERTIFICATION_REPORT_NAMES[0])
             warning.assert_called_once()
@@ -3432,10 +3432,10 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
             dialog.assert_called_once()
         target.write_bytes(b"existing")
         with (
-            patch("tools.certifications.filedialog.asksaveasfilename", return_value=str(target)),
-            patch("tools.certifications.write_certification_pdf", side_effect=ValueError("error PDF")),
-            patch("tools.certifications.messagebox.showerror") as error,
-            patch("tools.certifications.os.startfile") as open_pdf,
+            patch("tools.seguimiento.certifications.filedialog.asksaveasfilename", return_value=str(target)),
+            patch("tools.seguimiento.certifications.write_certification_pdf", side_effect=ValueError("error PDF")),
+            patch("tools.seguimiento.certifications.messagebox.showerror") as error,
+            patch("tools.seguimiento.certifications.os.startfile") as open_pdf,
         ):
             window.generate_template_report(CERTIFICATION_REPORT_NAMES[0])
             error.assert_called_once()
@@ -3462,15 +3462,15 @@ class ReportsAndRecentProjectsTests(unittest.TestCase):
         window = self.certification_window()
         item = self.app.budget_items[0]
         for value in ("nan", "inf", "-inf", "-1", "texto"):
-            with self.subTest(value=value), patch("tools.certifications.messagebox.showerror") as error:
+            with self.subTest(value=value), patch("tools.seguimiento.certifications.messagebox.showerror") as error:
                 window._commit_certification(0, 0, value)
                 error.assert_called_once()
                 self.assertEqual(item.certifications, {})
         window.selected_certification_month = 0
         item.certifications[window.months[0].key] = float("nan")
         with (
-            patch("tools.certifications.messagebox.showerror") as error,
-            patch("tools.certifications.filedialog.asksaveasfilename") as dialog,
+            patch("tools.seguimiento.certifications.messagebox.showerror") as error,
+            patch("tools.seguimiento.certifications.filedialog.asksaveasfilename") as dialog,
         ):
             window.generate_template_report(CERTIFICATION_REPORT_NAMES[0])
             error.assert_called_once()

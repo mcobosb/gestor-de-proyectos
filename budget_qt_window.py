@@ -518,15 +518,25 @@ class BudgetMainWindow(QMainWindow):
         for report in REPORT_NAMES:
             reports_menu.addAction(report, lambda checked=False, name=report: self.generate_report(name))
 
-        self._tools_menu = tools_menu = QMenu("Herramientas", menu)
+        self._tools_menu = tools_menu = QMenu("Redacción", menu)
         menu.addMenu(tools_menu)
+        self._tracking_menu = tracking_menu = QMenu("Seguimiento", menu)
+        menu.addMenu(tracking_menu)
+        self._utilities_menu = QMenu("Utilidades", menu)
+        menu.addMenu(self._utilities_menu)
+        tool_menus = {
+            "redaccion": tools_menu,
+            "seguimiento": tracking_menu,
+            "utilidades": self._utilities_menu,
+        }
         for tool in sorted(
             self.tools_by_name.values(),
             key=lambda entry: (entry.order, entry.label.casefold()),
         ):
             if tool.name == "bim":
                 continue
-            action = tools_menu.addAction(tool_icon(tools_menu, tool.name), tool.label)
+            target_menu = tool_menus[tool.category]
+            action = target_menu.addAction(tool_icon(target_menu, tool.name), tool.label)
             action.setProperty("toolIcon", True)
             action.setIconVisibleInMenu(True)
             action.triggered.connect(
@@ -1185,6 +1195,8 @@ class BudgetMainWindow(QMainWindow):
         self.certification_read_only = enabled
         self._budget_toolbar.setEnabled(not enabled)
         self._tools_menu.setEnabled(not enabled)
+        self._tracking_menu.setEnabled(not enabled)
+        self._utilities_menu.setEnabled(not enabled)
         self._reports_menu.setEnabled(not enabled)
         self._collaboration_menu.setEnabled(not enabled)
         if hasattr(self, "_bim_menu"):
@@ -2894,11 +2906,11 @@ class BudgetMainWindow(QMainWindow):
         source_budget_path: Path | None = None,
     ) -> bool:
         """Valida y restaura un proyecto JSON."""
-        from tools.price_justification import restore_project_state
-        from tools.rcd import restore_project_state as restore_rcd_state
-        from tools.safety_health import restore_project_state as restore_safety_state
-        from tools.pptp import restore_project_state as restore_pptp_state
-        from tools.invoicing import restore_project_state as restore_invoice_state
+        from tools.redaccion.price_justification import restore_project_state
+        from tools.redaccion.rcd import restore_project_state as restore_rcd_state
+        from tools.redaccion.safety_health import restore_project_state as restore_safety_state
+        from tools.redaccion.pptp import restore_project_state as restore_pptp_state
+        from tools.seguimiento.invoicing import restore_project_state as restore_invoice_state
 
         try:
             document = read_project(
@@ -3367,12 +3379,12 @@ class BudgetMainWindow(QMainWindow):
 
     def open_shared_libraries(self) -> None:
         """Elige bibliotecas incluidas o rutas externas por instalación."""
-        from tools.price_justification.templates import (
+        from tools.redaccion.price_justification.templates import (
             LIBRARY_PATH as PRICE_LIBRARY,
         )
-        from tools.rcd.document import LIBRARY_PATH as RCD_LIBRARY
-        from tools.safety_health import LIBRARY_PATH as SAFETY_LIBRARY
-        from tools.pptp import DOCS_ROOT, LIBRARY_PATH as PPTP_LIBRARY
+        from tools.redaccion.rcd.document import LIBRARY_PATH as RCD_LIBRARY
+        from tools.redaccion.safety_health import LIBRARY_PATH as SAFETY_LIBRARY
+        from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH as PPTP_LIBRARY
 
         libraries = {
             "price_justification": PRICE_LIBRARY,
@@ -3381,7 +3393,7 @@ class BudgetMainWindow(QMainWindow):
             "pptp": PPTP_LIBRARY,
         }
         if "quality_assurance" in self.tools_by_name:
-            from tools.quality_assurance.document import LIBRARY_PATH as QUALITY_LIBRARY
+            from tools.redaccion.quality_assurance.document import LIBRARY_PATH as QUALITY_LIBRARY
 
             libraries["quality_assurance"] = QUALITY_LIBRARY
         dialog = QDialog(self)

@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from tools.pptp.document import VARIABLES, compose, load_catalog, load_documents, load_regulations
-from tools.pptp.library import ZipLibrary, validate_relative
+from tools.redaccion.pptp.document import VARIABLES, compose, load_catalog, load_documents, load_regulations
+from tools.redaccion.pptp.library import ZipLibrary, validate_relative
 
 
 class ZipLibraryTests(unittest.TestCase):
@@ -156,7 +156,7 @@ class ZipLibraryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ZipLibrary(self.archive, self.docs)
         self.write_zip()
-        with patch("tools.pptp.library.MAX_RESOURCE_BYTES", 5):
+        with patch("tools.redaccion.pptp.library.MAX_RESOURCE_BYTES", 5):
             with self.assertRaises(ValueError):
                 ZipLibrary(self.archive, self.docs)
         with ZipFile(self.archive, "w") as archive:
@@ -317,8 +317,8 @@ class DistributedGeneralDocumentsTests(unittest.TestCase):
         from xml.etree import ElementTree as ET
         from pypdf import PdfReader
         from budget_reports import ReportSettings
-        from tools.pptp import DOCS_ROOT, LIBRARY_PATH
-        from tools.pptp.document import write_document
+        from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH
+        from tools.redaccion.pptp.document import write_document
 
         library = ZipLibrary(LIBRARY_PATH, DOCS_ROOT)
         documents = load_documents(library)

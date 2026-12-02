@@ -11,11 +11,11 @@ from pypdf import PdfReader
 
 from budget_reports import ReportSettings
 from odt_reports import _tag
-from tools.pptp import DOCS_ROOT, LIBRARY_PATH
-from tools.pptp.document import (
+from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH
+from tools.redaccion.pptp.document import (
     REGULATION_PATTERN, VARIABLES, Selection, compose, load_documents, load_regulations, write_document,
 )
-from tools.pptp.library import ZipLibrary
+from tools.redaccion.pptp.library import ZipLibrary
 
 
 class LegislationTopicsTests(unittest.TestCase):

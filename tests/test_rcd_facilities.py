@@ -5,8 +5,8 @@ import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.rcd import RcdState
-from tools.rcd.facilities import FacilityCatalog, WasteFacility
+from tools.redaccion.rcd import RcdState
+from tools.redaccion.rcd.facilities import FacilityCatalog, WasteFacility
 
 
 class FacilityCatalogTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class FacilityCatalogTests(unittest.TestCase):
 
     def test_import_csv_coordinates_and_distance(self):
         """Importa una fila CSV, conserva NIMA y calcula distancias WGS84."""
-        from tools.rcd.facilities import (
+        from tools.redaccion.rcd.facilities import (
             FacilityCatalog, haversine_km, parse_utm_coordinates,
         )
 

@@ -11,12 +11,12 @@ from zipfile import ZipFile
 
 from bc3_gui import Bc3Dataset, ProjectItem
 from tools._library_editor import _signature
-from tools.pptp import DOCS_ROOT, LIBRARY_PATH
-from tools.pptp.bcca_library import reorganize_library
-from tools.pptp.document import VARIABLES, Selection, compose, load_catalog, propose
+from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH
+from tools.redaccion.pptp.bcca_library import reorganize_library
+from tools.redaccion.pptp.document import VARIABLES, Selection, compose, load_catalog, propose
 from dataclasses import asdict
-from tools.pptp.library import ZipLibrary
-from tools.pptp.maintenance import MAX_SHEET_NAME, MAX_SHEET_PATH, concise_title
+from tools.redaccion.pptp.library import ZipLibrary
+from tools.redaccion.pptp.maintenance import MAX_SHEET_NAME, MAX_SHEET_PATH, concise_title
 
 
 class DistributedBccaLibraryTests(unittest.TestCase):

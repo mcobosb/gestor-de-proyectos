@@ -209,6 +209,18 @@ _TEXT = {
     "Exportar recursos a ODS…": ("Export resources to ODS…", "Exporter les ressources au format ODS…"),
     "Exportar descompuestos a ODS…": ("Export breakdowns to ODS…", "Exporter les décompositions au format ODS…"),
     "Herramientas": ("Tools", "Outils"),
+    "Redacción": ("Preparation", "Rédaction"),
+    "Seguimiento": ("Monitoring", "Suivi"),
+    "Utilidades": ("Utilities", "Utilitaires"),
+    "Documentación SDA": ("DPS documentation", "Documentation SAD"),
+    "Elegir carpeta…": ("Choose folder…", "Choisir un dossier…"),
+    "Seleccionar tarifa CSV…": ("Select CSV price list…", "Sélectionner un tarif CSV…"),
+    "Solo seleccionadas": ("Selected only", "Sélection uniquement"),
+    "Limpiar cantidades": ("Clear quantities", "Effacer les quantités"),
+    "Generar documento…": ("Generate document…", "Générer le document…"),
+    "Cargar datos": ("Load data", "Charger les données"),
+    "Abrir documento": ("Open document", "Ouvrir le document"),
+    "Actualizar": ("Refresh", "Actualiser"),
     "PPTP (BCCA · Junta de Andalucía)": (
         "PPTP (BCCA · Junta de Andalucía)", "PPTP (BCCA · Junta de Andalucía)",
     ),
@@ -559,12 +571,12 @@ _TEXT = {
         "Execution period from project planning, in calendar days.",
         "Délai d'exécution issu du planning du projet, en jours calendaires.",
     ),
-    "No se ha realizado la planificación. Realiza Herramientas → Planificación "
+    "No se ha realizado la planificación. Realiza Redacción → Planificación "
     "para obtener el plazo de ejecución. Mientras tanto, debes rellenarlo manualmente; "
     "no se asigna un plazo ficticio.": (
-        "No planning has been performed. Use Tools → Planning to obtain the execution period. "
+        "No planning has been performed. Use Preparation → Planning to obtain the execution period. "
         "In the meantime, enter it manually; no duration is invented.",
-        "Aucun planning n'a été réalisé. Utilisez Outils → Planification pour obtenir le délai "
+        "Aucun planning n'a été réalisé. Utilisez Rédaction → Planification pour obtenir le délai "
         "d'exécution. En attendant, renseignez-le manuellement ; aucune durée n'est inventée.",
     ),
     "Confirma ámbito, vigencia y condiciones de cada referencia. "

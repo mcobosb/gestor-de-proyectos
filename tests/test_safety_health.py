@@ -9,13 +9,13 @@ from zipfile import ZipFile
 from bc3_gui import ProjectItem
 from budget_reports import ReportSettings
 from pypdf import PdfReader
-from tools.safety_health import (
+from tools.redaccion.safety_health import (
     LIBRARY_PATH, SAFETY_BUDGET_SOURCE, SafetyLine, evaluate_study_criteria, proposed_lines,
     restore_state, restore_project_state, serialize_state, synchronize_budget,
     write_study_report,
 )
-from tools.safety_health.document import _parse_catalogues
-from tools.safety_health.risk_links import family_risk_link_for_code, load_family_risk_links
+from tools.redaccion.safety_health.document import _parse_catalogues
+from tools.redaccion.safety_health.risk_links import family_risk_link_for_code, load_family_risk_links
 
 
 class SafetyHealthTests(unittest.TestCase):

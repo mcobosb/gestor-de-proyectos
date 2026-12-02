@@ -13,10 +13,10 @@ from pypdf import PdfReader
 from budget_reports import ReportSettings
 from odt_reports import _tag
 from tools._library_history import read_revisions
-from tools.pptp import DOCS_ROOT, LIBRARY_PATH
-from tools.pptp.document import Selection, VARIABLES, compose, load_regulations, write_document
-from tools.pptp.library import ZipLibrary
-from tools.pptp.sheet_index import (
+from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH
+from tools.redaccion.pptp.document import Selection, VARIABLES, compose, load_regulations, write_document
+from tools.redaccion.pptp.library import ZipLibrary
+from tools.redaccion.pptp.sheet_index import (
     ALTERNATE_BACKGROUND, HEADER_BACKGROUND, HEADERS, INDEX_MARKER, INDEX_TOKEN,
     SheetIndexRow, extract_index, markdown_index,
 )

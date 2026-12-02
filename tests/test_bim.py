@@ -137,7 +137,7 @@ class BimTests(unittest.TestCase):
     """Comprueba datos IFC reales y la entrega del resultado a Qt."""
 
     def test_bim_has_its_own_menu_between_collaboration_and_information(self) -> None:
-        """Motor BIM sale de Herramientas, sin perder el acceso al selector IFC."""
+        """Motor BIM no aparece en Redacción y conserva el acceso al selector IFC."""
         from budget_qt_window import BudgetMainWindow
 
         application = QApplication.instance() or QApplication([])
@@ -153,7 +153,7 @@ class BimTests(unittest.TestCase):
                 labels = list(actions)
                 index = labels.index("Colaboración")
                 self.assertEqual(labels[index:index + 3], ["Colaboración", "Motor BIM", "Información"])
-                tool_labels = [action.text() for action in actions["Herramientas"].menu().actions()]
+                tool_labels = [action.text() for action in actions["Redacción"].menu().actions()]
                 self.assertNotIn("Motor BIM", tool_labels)
                 toolbar, = window.findChildren(QToolBar)
                 self.assertNotIn("Motor BIM", [button.text() for button in toolbar.findChildren(QToolButton)])

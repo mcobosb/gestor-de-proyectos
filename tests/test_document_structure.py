@@ -25,18 +25,18 @@ from budget_qt_window import BudgetMainWindow
 from budget_qt_settings import SettingsDialog
 from budget_reports import REPORT_NAMES, ReportSettings
 from odt_reports import _new_report, _tag, write_report_odt
-from tools.document_structure.catalog import (
+from tools.redaccion.document_structure.catalog import (
     DOCUMENTATION_PROCEDURE_FIELDS, TEMPLATES, template_paths,
 )
-from tools.document_structure.generation import (
+from tools.redaccion.document_structure.generation import (
     DOCUMENT_FOLDERS, MEMORY_DOCUMENT_TITLE,
     TECHNICAL_DOCUMENTS_FOLDER, default_master_name,
     generate_project_package, generated_at, generated_selection, receipt_path,
     suggested_document_directory, suggested_tool_annex_path,
     _validate_saved_selection, _write_catalog_document, _write_memory_document,
 )
-from tools.document_structure.office import _master_link, write_project_master
-from tools.document_structure.qt_window import FILE_ROLE, DocumentStructureWindow
+from tools.redaccion.document_structure.office import _master_link, write_project_master
+from tools.redaccion.document_structure.qt_window import FILE_ROLE, DocumentStructureWindow
 from qt_localization import get_document_save_path
 from project_standards import document_control_text
 
@@ -562,7 +562,7 @@ class DocumentStructureTests(unittest.TestCase):
         """Conserva el logo completo en los marcos de imagen y de marcador del maestro."""
         from PIL import Image
         from report_layout import _template_length_to_points
-        from tools.document_structure.office import write_project_master
+        from tools.redaccion.document_structure.office import write_project_master
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1468,7 +1468,7 @@ class DocumentStructureTests(unittest.TestCase):
                     output.write_bytes(b"master")
 
                 with patch(
-                    "tools.document_structure.generation.write_project_master",
+                    "tools.redaccion.document_structure.generation.write_project_master",
                     side_effect=write_master,
                 ):
                     generate_project_package(
@@ -2196,7 +2196,7 @@ class DocumentStructureTests(unittest.TestCase):
 
     def test_master_annex_index_formats_number_regular_and_title_bold(self) -> None:
         """El índice del maestro muestra el número normal y el nombre en negrita."""
-        from tools.document_structure.office import _append_index_and_sections, _master_link
+        from tools.redaccion.document_structure.office import _append_index_and_sections, _master_link
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -2697,7 +2697,7 @@ class DocumentStructureTests(unittest.TestCase):
                 self.assertTrue(window._write_project_file(project))
                 tools = next(
                     action.menu() for action in window.menuBar().actions()
-                    if action.text() == "Herramientas"
+                    if action.text() == "Redacción"
                 )
                 tools.actions()[0].trigger()
                 dialog = window.findChild(DocumentStructureWindow)

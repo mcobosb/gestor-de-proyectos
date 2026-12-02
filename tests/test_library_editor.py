@@ -116,7 +116,7 @@ class LibraryEditorTests(unittest.TestCase):
 
     def test_pptp_uses_current_selected_paths_in_editor(self):
         """Include manual assignments but not excluded or missing catalog entries."""
-        from tools.pptp.qt_window import PptpWindowQt
+        from tools.redaccion.pptp.qt_window import PptpWindowQt
 
         used = "UNI/01_PRUEBAS/01AB_FICHA.md"
         window = SimpleNamespace(
@@ -129,13 +129,13 @@ class LibraryEditorTests(unittest.TestCase):
             ],
             sheets={used: None, "manual.md": None, "excluded.md": None},
         )
-        with patch("tools.pptp.qt_window.LibraryEditorQt") as editor:
+        with patch("tools.redaccion.pptp.qt_window.LibraryEditorQt") as editor:
             PptpWindowQt.open_library_editor(window)
         self.assertEqual(editor.call_args.kwargs["used_members"], {used, "manual.md"})
 
     def test_safety_highlights_matching_units_and_materials_but_not_personnel(self):
         """Resolve preventive sheets by work code and resources by budget components."""
-        from tools.safety_health.qt_window import _used_safety_members
+        from tools.redaccion.safety_health.qt_window import _used_safety_members
 
         members = [
             "UNI/grupo/FICHA_ESS_01UPP.md", "UNI/otro/FICHA_ESS_15CP.md",
@@ -150,8 +150,8 @@ class LibraryEditorTests(unittest.TestCase):
             ],
         )
         with (
-            patch("tools.safety_health.qt_window.shared_library_path", return_value=self.archive_path),
-            patch("tools.safety_health.qt_window.library_members", return_value=members),
+            patch("tools.redaccion.safety_health.qt_window.shared_library_path", return_value=self.archive_path),
+            patch("tools.redaccion.safety_health.qt_window.library_members", return_value=members),
         ):
             self.assertEqual(
                 _used_safety_members(app), {members[0], members[2], members[3]},

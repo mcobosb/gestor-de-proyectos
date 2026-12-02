@@ -68,8 +68,10 @@ o capítulos. No se añade a resúmenes ni a documentos que solo contienen tabla
 PPTP conserva la profundidad elegida y Seguridad y Salud el índice de cada
 documento. En ODT los índices son editables y se pueden actualizar en Writer.
 
-Al arrancar, el programa examina `tools` junto a la aplicación y añade al menú
-**Herramientas** los módulos disponibles; Motor BIM tiene su propio menú.
+Al arrancar, el programa examina `tools` junto a la aplicación y añade los módulos
+disponibles a **Redacción**; **Certificaciones** y **Facturación** aparecen en
+**Seguimiento**, y Motor BIM tiene su propio menú. **Utilidades** incluye
+**Documentación SDA**.
 En el instalador de Windows, la
 **Instalación personalizada** permite marcar los módulos opcionales ofrecidos.
 **Solo el programa base** incluye los catálogos de Consultas, Motor BIM y
@@ -78,19 +80,39 @@ instalación completa y puede seleccionarse en la personalizada.
 La lista señala que **PPTP** y **Seguridad y Salud** usan códigos BCCA para las
 correspondencias automáticas, y que en **RCDs** el cruce con BCCA2023 es opcional.
 Al actualizar, desmarcar un módulo previamente instalado lo retira del menú sin
-borrar sus bibliotecas editadas ni los datos del proyecto.
+borrar sus bibliotecas editadas ni los datos del proyecto. Las bibliotecas ZIP
+existentes se copian a las nuevas carpetas sin sobrescribir las que ya existan;
+la copia anterior se conserva.
 
 Para añadir o retirar una herramienta manualmente desde el código fuente,
-coloca o mueve su carpeta completa y reinicia: `tools/document_structure`,
-`tools/quality_assurance`, `tools/price_justification`, `tools/planning`,
-`tools/pptp`, `tools/rcd`, `tools/safety_health`, `tools/certifications`,
-`tools/invoicing` o `tools/bim`.
+coloca o mueve su carpeta completa y reinicia: `tools/redaccion/document_structure`,
+`tools/redaccion/quality_assurance`, `tools/redaccion/price_justification`, `tools/redaccion/planning`,
+`tools/redaccion/pptp`, `tools/redaccion/rcd`, `tools/redaccion/safety_health`, `tools/seguimiento/certifications`,
+`tools/seguimiento/invoicing`, `tools/utilidades/sda` o `tools/bim`.
 Cada carpeta contiene la entrada de la herramienta y sus scripts y recursos.
 En código fuente son archivos `.py`; en la versión instalada son extensiones
 `.pyd`. Conserva `tools/_shared`, que contiene cálculos y constantes comunes.
 Si `tools` falta o está vacía, puedes seguir editando presupuestos. Los datos
 guardados de las herramientas ausentes se conservan en el JSON sin recalcularse;
 se muestra un aviso al abrir esos proyectos. Instala solo módulos de confianza.
+
+### Documentación SDA
+
+En **Utilidades → Documentación SDA** puedes preparar el documento técnico de
+licitación de un contrato específico sin abrir un presupuesto. Completa los
+datos del contrato, selecciona las cantidades de la tarifa y revisa el IVA,
+las prórrogas, modificaciones y mejoras. La tarifa incluida corresponde a la
+fuente trasladada de la aplicación SDA; comprueba siempre su vigencia. Puedes
+seleccionar otra tarifa CSV separada por punto y coma, con identificadores
+únicos en `id` y una columna cuyo nombre empiece por `precio`.
+
+Elige una carpeta de destino y pulsa **Generar documento**. Se crea una carpeta
+por expediente con el ODT editable y `datos.json`; si ya existe, se añade una
+versión sin sobrescribirla. La pestaña **Historial** busca en esa carpeta y
+permite abrir el ODT o recuperar los datos. Al recuperarlos se utiliza la tarifa
+seleccionada y se advierte si han cambiado sus líneas o precios. Los importes de cada
+línea se redondean a céntimos antes de calcular el IVA; el valor estimado suma
+prórrogas, modificaciones y mejoras a la base sin IVA.
 
 El idioma se puede cambiar desde **Archivo → Configuración… → Idioma**.
 Están disponibles español, inglés y francés. La preferencia se guarda en el
@@ -105,7 +127,7 @@ Las páginas se abren en el navegador solo al pulsar un enlace.
 
 ## 2. Crear o abrir un proyecto
 
-En **Herramientas → Estructura documental** puedes preparar la entrega del
+En **Redacción → Estructura documental** puedes preparar la entrega del
 proyecto. Guarda el proyecto, selecciona los apartados de memoria, anejos y
 documentos que quieras incluir, y edita los nombres directamente en el árbol.
 Los nombres se muestran en mayúsculas sin alterar el texto guardado ni el que editas.
@@ -707,7 +729,7 @@ referencia o completa los precios necesarios antes de volver a generarlo.
 
 ### Aseguramiento de la calidad
 
-En **Herramientas → Aseguramiento de la calidad**, justo antes de
+En **Redacción → Aseguramiento de la calidad**, justo antes de
 **Justificación de precios**, revisa las propuestas por unidad de obra.
 Puedes añadir ensayos manualmente y cambiar el número, la frecuencia
 y el criterio de aceptación. Para frecuencias simples como «1 cada 500 m² o
@@ -785,17 +807,17 @@ partidas incorporadas; el intervalo orientativo no se usa para fijar precios.
 
 ## 8. Estimar residuos de construcción y demolición (RCDs)
 
-En el menú **Herramientas**, **PPTP** y **Seguridad y salud** llevan la indicación
+En el menú **Redacción**, **PPTP** y **Seguridad y salud** llevan la indicación
 **(BCCA · Junta de Andalucía)**: sus bibliotecas y correspondencias automáticas
 están basadas en esa clasificación de precios. No debe suponerse una
 correspondencia automática con códigos de otras bases. Esta indicación no bloquea
 la apertura de las herramientas ni modifica el presupuesto.
 
 Si el presupuesto importado ya tiene un capítulo de gestión de residuos, RCDs
-o escombros no creado por la herramienta, **Herramientas → RCDs** permite
+o escombros no creado por la herramienta, **Redacción → RCDs** permite
 abrir la ventana, pero protege ese capítulo al intentar guardar una estimación.
 No se recalculan sus importes ni se crea otro capítulo.
-Lo mismo se aplica a **Herramientas → Seguridad y salud** si existe un capítulo
+Lo mismo se aplica a **Redacción → Seguridad y salud** si existe un capítulo
 externo de seguridad y salud, seguridad e higiene o prevención de riesgos.
 
 Los capítulos generados por el programa mantienen su herramienta habilitada.
@@ -872,7 +894,7 @@ disponible para otros proyectos. El título se toma del nombre del archivo. El
 SVG debe ser autónomo, sin recursos enlazados externos, y no superar 16 MB;
 no se modifica el original. En la versión instalada la biblioteca se guarda
 en la carpeta de datos de la aplicación del usuario, y en desarrollo en
-`tools/safety_health/fichas_planos`. Si trasladas el proyecto a otro equipo,
+`tools/redaccion/safety_health/fichas_planos`. Si trasladas el proyecto a otro equipo,
 copia también esa biblioteca: si falta una ficha que debe exportarse, el programa
 lo indicará y no generará un estudio incompleto.
 
@@ -1034,7 +1056,7 @@ o cancelar. La creación y el renombrado actualizan el ZIP de forma atómica; en
 PPTP también actualizan el catálogo y el índice. Las rutas anteriores quedan
 registradas para recuperar las selecciones de proyectos guardados antes del cambio.
 
-Abre **Herramientas → RCDs**, primera entrada del menú. El modelo procede de las
+Abre **Redacción → RCDs**. El modelo procede de las
 hojas **Resumen**, **Lista MAM** y **Presupuesto** del ODS aportado, pero no
 necesita ese archivo para funcionar. Es una estimación revisable, no una
 certificación de cantidades reales ni de cumplimiento normativo.
@@ -1304,8 +1326,8 @@ original por su distinto redondeo de B2.
 
 ## 8 bis. Preparar el PPTP
 
-Abre **Herramientas → PPTP**, justo debajo de **Planificación**.
-Necesita un presupuesto y `tools/pptp/BIBLIOTECA.zip`, que contiene las nueve
+Abre **Redacción → PPTP**, justo debajo de **Planificación**.
+Necesita un presupuesto y `tools/redaccion/pptp/BIBLIOTECA.zip`, que contiene las nueve
 secciones generales en su raíz. No necesitas descomprimir las fichas ni conservar
 una carpeta `archivos`: el asistente detecta el ZIP automáticamente al abrirse.
 Busca las fichas mediante `catalogo.json` y lee únicamente las seleccionadas
@@ -1456,7 +1478,7 @@ de los textos de origen.
 
 ## 9. Planificar la obra
 
-Abre **Herramientas → Planificación**.
+Abre **Redacción → Planificación**.
 
 En **Parámetros**, revisa la fecha de inicio, horas por jornada, escala, modalidad
 del plan y festivos. Los festivos iniciales son orientativos: comprueba los del
@@ -1494,7 +1516,7 @@ El botón **Guardar** guarda la planificación mediante el proyecto.
 
 ## 10. Registrar certificaciones
 
-Abre **Herramientas → Certificaciones**. La tabla muestra hasta 24 meses del
+Abre **Seguimiento → Certificaciones**. La tabla muestra hasta 24 meses del
 plan económico, con columnas de previsión y certificación. Si importas una
 certificación BC3 fuera de ese intervalo, la tabla se amplía para incluirla.
 
@@ -1554,7 +1576,7 @@ ajuste del plan, como los indicadores de desviación de la tabla.
 
 ## 11. Controlar la facturación
 
-Abre **Herramientas → Facturación** para acceder directamente a la tabla.
+Abre **Seguimiento → Facturación** para acceder directamente a la tabla.
 Pulsa **Carpeta…** para elegir la carpeta de facturas PDF. La selección inicia
 su lectura; **Actualizar lectura** vuelve a leer todos sus PDF cuando lo necesites.
 La carpeta se conserva dentro del proyecto; también puedes

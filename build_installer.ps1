@@ -70,23 +70,27 @@ foreach ($requiredResource in @(
     "CMUN.csv",
     "CPRO.csv",
     "cpv_2008_xls.zip",
-    "safety_health\datos\ntps.csv",
-    "safety_health\datos\municipios_geonames.csv",
-    "safety_health\datos\NTP_tematica_por_codigo_BCCA.csv",
-    "pptp\docs\unes.csv",
-    "safety_health\datos\seguridad_salud_relaciones_bcca2023.csv",
-    "safety_health\datos\riesgos_familia_bcca2023.csv",
-    "safety_health\datos\vinculos_familia_bcca2023.csv",
-    "safety_health\datos\catalogo_ss_vinculado_bcca2023.csv",
-    "safety_health\BIBLIOTECA.zip",
-    "safety_health\centros_SICESS.sicess.sqlite3",
-    "safety_health\PLANOS.zip",
-    "pptp\BIBLIOTECA.zip",
-    "price_justification\BIBLIOTECA.zip",
-    "rcd\BIBLIOTECA.zip",
-    "quality_assurance\BIBLIOTECA.zip",
-    "quality_assurance\Plan_Aseguramiento_Calidad_CTE_CE_PG3-v2.xlsx",
-    "rcd\Codigos_LER_BCCA2023.csv",
+    "redaccion\safety_health\datos\ntps.csv",
+    "redaccion\safety_health\datos\municipios_geonames.csv",
+    "redaccion\safety_health\datos\NTP_tematica_por_codigo_BCCA.csv",
+    "redaccion\pptp\docs\unes.csv",
+    "redaccion\safety_health\datos\seguridad_salud_relaciones_bcca2023.csv",
+    "redaccion\safety_health\datos\riesgos_familia_bcca2023.csv",
+    "redaccion\safety_health\datos\vinculos_familia_bcca2023.csv",
+    "redaccion\safety_health\datos\catalogo_ss_vinculado_bcca2023.csv",
+    "redaccion\safety_health\BIBLIOTECA.zip",
+    "redaccion\safety_health\centros_SICESS.sicess.sqlite3",
+    "redaccion\safety_health\PLANOS.zip",
+    "redaccion\pptp\BIBLIOTECA.zip",
+    "redaccion\price_justification\BIBLIOTECA.zip",
+    "redaccion\rcd\BIBLIOTECA.zip",
+    "redaccion\quality_assurance\BIBLIOTECA.zip",
+    "redaccion\quality_assurance\Plan_Aseguramiento_Calidad_CTE_CE_PG3-v2.xlsx",
+    "redaccion\rcd\Codigos_LER_BCCA2023.csv",
+    "utilidades\sda\plantilla.odt",
+    "utilidades\sda\tarifa.csv",
+    "utilidades\sda\categorias_sda.csv",
+    "utilidades\sda\delegaciones.txt",
     "BCCA2023_V02.bc3"
 )) {
     $resourcePath = Join-Path $toolsSource $requiredResource
@@ -94,11 +98,11 @@ foreach ($requiredResource in @(
         throw "Falta un recurso de las herramientas: $resourcePath"
     }
 }
-& $python -c "from pathlib import Path; import sys; from tools.pptp.library import ZipLibrary; root = Path(sys.argv[1]) / 'pptp'; library = ZipLibrary(root / 'BIBLIOTECA.zip', root / 'docs'); print('Fichas PPTP:', len(library.entries))" $toolsSource
+& $python -c "from pathlib import Path; import sys; from tools.redaccion.pptp.library import ZipLibrary; root = Path(sys.argv[1]) / 'redaccion' / 'pptp'; library = ZipLibrary(root / 'BIBLIOTECA.zip', root / 'docs'); print('Fichas PPTP:', len(library.entries))" $toolsSource
 if ($LASTEXITCODE -ne 0) {
     throw "La biblioteca comprimida PPTP no es válida."
 }
-& $python -c "from pathlib import Path; import sys; from zipfile import ZipFile; path = Path(sys.argv[1]) / 'safety_health' / 'BIBLIOTECA.zip'; names = ZipFile(path).namelist(); required = {'01_objeto_y_alcance.md', '02_memoria_general.md'}; resources = {'RECURSOS/MATERIALES/', 'RECURSOS/MAQUINARIA/'}; sys.exit(1 if not required.issubset(names) or not all(any(name.startswith(prefix) for name in names) for prefix in resources) else 0)" $toolsSource
+& $python -c "from pathlib import Path; import sys; from zipfile import ZipFile; path = Path(sys.argv[1]) / 'redaccion' / 'safety_health' / 'BIBLIOTECA.zip'; names = ZipFile(path).namelist(); required = {'01_objeto_y_alcance.md', '02_memoria_general.md'}; resources = {'RECURSOS/MATERIALES/', 'RECURSOS/MAQUINARIA/'}; sys.exit(1 if not required.issubset(names) or not all(any(name.startswith(prefix) for name in names) for prefix in resources) else 0)" $toolsSource
 if ($LASTEXITCODE -ne 0) {
     throw "La biblioteca comprimida de Seguridad y Salud no contiene los documentos y recursos esperados."
 }
@@ -236,7 +240,7 @@ foreach ($resource in Get-ChildItem $toolsSource -Recurse -File) {
     New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null
     Copy-Item -LiteralPath $resource.FullName -Destination $destination -Force
 }
-& $python -c "from pathlib import Path; import sys; from tool_loader import discover_tools; loaded, errors = discover_tools(Path(sys.argv[1])); expected = {p.name for p in Path(sys.argv[2]).iterdir() if p.is_dir() and not p.name.startswith('_') and (p / '__init__.py').is_file()}; actual = {tool.name for tool in loaded}; print('\n'.join(errors)); print('Esperadas:', sorted(expected), 'Encontradas:', sorted(actual)); sys.exit(1 if errors or actual != expected else 0)" $installedTools $toolsSource
+& $python -c "from pathlib import Path; import sys; from tool_loader import discover_tools; loaded, errors = discover_tools(Path(sys.argv[1])); root = Path(sys.argv[2]); expected = {p.name for base in (root, root / 'redaccion', root / 'seguimiento', root / 'utilidades') for p in base.iterdir() if p.is_dir() and not p.name.startswith('_') and p.name not in {'redaccion', 'seguimiento', 'utilidades'} and (p / '__init__.py').is_file()}; actual = {tool.name for tool in loaded}; print('\n'.join(errors)); print('Esperadas:', sorted(expected), 'Encontradas:', sorted(actual)); sys.exit(1 if errors or actual != expected else 0)" $installedTools $toolsSource
 if ($LASTEXITCODE -ne 0) {
     throw "No se pueden cargar las herramientas compiladas de la distribución."
 }

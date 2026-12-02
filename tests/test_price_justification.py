@@ -17,15 +17,15 @@ from budget_project import (
     budget_concept_type, chapter_title_for, component_dataset_for, project_title_for, report_components,
 )
 from budget_reports import ReportSettings, _collect_report_resources
-from tools import price_justification
-from tools.price_justification.document import (
+from tools.redaccion import price_justification
+from tools.redaccion.price_justification.document import (
     ANNUAL_HOURS_REFERENCES, CALENDAR_REFERENCES, CONSTRUCTION_AGREEMENT_REFERENCES,
     CONTRIBUTION_BASE_REFERENCES, CONTRIBUTION_DETAIL_REFERENCES,
     CONTRIBUTION_RATE_REFERENCES, LISTINGS, PENSION_CONTRIBUTION_REFERENCES,
     SALARY_REVISION_REFERENCES, WAGE_REFERENCES, WORK_CONDITION_REFERENCES, narrative,
     restore_state, validate_state, write_document,
 )
-from tools.price_justification.templates import (
+from tools.redaccion.price_justification.templates import (
     DOCUMENTS, FORMULA_LEVEL, LIBRARY_PATH, Equation, NarrativeTable, document_blocks,
     general_variables, load_documents,
 )
@@ -58,7 +58,7 @@ class PriceDocumentTests(unittest.TestCase):
     def test_inline_regulatory_links_in_pdf_and_odt(self):
         """Vincula las citas sin alterar los enlaces personalizados existentes."""
         from odt_reports import _tag
-        from tools.price_justification.document import _odt_inline, _pdf_inline
+        from tools.redaccion.price_justification.document import _odt_inline, _pdf_inline
 
         text = ("Ley 31/1995, UNE-EN 12350-2:2020 y "
                 "[texto propio](https://example.org/norma).")
@@ -113,7 +113,7 @@ class PriceDocumentTests(unittest.TestCase):
         for extension in ("odt", "pdf"):
             with self.subTest(format=extension):
                 target = self.folder / f"caption.{extension}"
-                with patch("tools.price_justification.document.narrative", return_value=[(0, table)]):
+                with patch("tools.redaccion.price_justification.document.narrative", return_value=[(0, table)]):
                     write_document(self.app, target, {})
                 if extension == "odt":
                     with ZipFile(target) as archive:
@@ -150,7 +150,7 @@ class PriceDocumentTests(unittest.TestCase):
         from tools._shared.document_layout import TABLE_HEADER_BACKGROUND
 
         target = self.folder / "listados.odt"
-        with patch("tools.price_justification.document.narrative", return_value=[]):
+        with patch("tools.redaccion.price_justification.document.narrative", return_value=[]):
             write_document(self.app, target, {})
         with ZipFile(target) as archive:
             content = ET.fromstring(archive.read("content.xml"))
@@ -201,7 +201,7 @@ class PriceDocumentTests(unittest.TestCase):
             with self.subTest(bold=bold):
                 self.app.report_settings.text_styles = {"heading1": {"bold": bold}}
                 target = self.folder / "negrita.odt"
-                with patch("tools.price_justification.document.narrative", return_value=[]):
+                with patch("tools.redaccion.price_justification.document.narrative", return_value=[]):
                     write_document(self.app, target, {})
                 with ZipFile(target) as archive:
                     content = ET.fromstring(archive.read("content.xml"))
@@ -266,7 +266,7 @@ class PriceDocumentTests(unittest.TestCase):
             (-1, "• Viñeta exterior"), (-2, "- Viñeta anidada"), (0, table),
         ]
         target = self.folder / "estilos.odt"
-        with patch("tools.price_justification.document.narrative", return_value=blocks):
+        with patch("tools.redaccion.price_justification.document.narrative", return_value=blocks):
             write_document(self.app, target, {})
         with ZipFile(target) as archive:
             content = ET.fromstring(archive.read("content.xml"))
@@ -376,7 +376,7 @@ class PriceDocumentTests(unittest.TestCase):
     def test_parentheses_span_nested_fractions_and_keep_the_exponent(self):
         """Comprueba la altura en PDF y los delimitadores editables en ODT."""
         from odt_reports import _tag
-        from tools.price_justification.formula import PdfFormula, odt_formula
+        from tools.redaccion.price_justification.formula import PdfFormula, odt_formula
 
         source = r"(1 + \frac{A + (\frac{k}{100})}{H_a})^T + (M + C)"
         formula = PdfFormula(source)
@@ -456,7 +456,7 @@ class PriceDocumentTests(unittest.TestCase):
 
     def test_indirect_costs_use_direct_total_cap_and_leave_budget_unchanged(self):
         """Cubre importe, base sin recargo, límite, discrepancia y presupuesto vacío."""
-        from tools.price_justification.indirect import calculate, default_rows, equivalent_interest
+        from tools.redaccion.price_justification.indirect import calculate, default_rows, equivalent_interest
 
         item = self.app.budget_items[0]
         item.set_indirect_costs(6, direct_price=2500)
@@ -483,7 +483,7 @@ class PriceDocumentTests(unittest.TestCase):
 
     def test_legacy_facilities_and_studies_keep_their_imputed_costs(self):
         """Migra los dos grupos sin perder céntimos al retirar campos antiguos."""
-        from tools.price_justification.indirect import row_cost
+        from tools.redaccion.price_justification.indirect import row_cost
 
         legacy = {"role": "Concepto", "quantity": 3, "monthly": 10.01, "months": 1, "dedication": 50}
         rows = validate_state({"indirect_rows": [
@@ -498,8 +498,8 @@ class PriceDocumentTests(unittest.TestCase):
         """Edita los campos reales y comprueba el importe mostrado y recogido."""
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QApplication
-        from tools.price_justification.indirect import default_rows
-        from tools.price_justification.qt_window import IndirectCostsDialog
+        from tools.redaccion.price_justification.indirect import default_rows
+        from tools.redaccion.price_justification.qt_window import IndirectCostsDialog
 
         application = QApplication.instance() or QApplication([])
         dialog = IndirectCostsDialog(None, self.app, default_rows())
@@ -537,8 +537,8 @@ class PriceDocumentTests(unittest.TestCase):
         """Comprueba el espacio real de los controles con ambos temas de la aplicación."""
         from PySide6.QtWidgets import QApplication
         from budget_qt_theme import _stylesheet
-        from tools.price_justification.indirect import default_rows
-        from tools.price_justification.qt_window import IndirectCostsDialog
+        from tools.redaccion.price_justification.indirect import default_rows
+        from tools.redaccion.price_justification.qt_window import IndirectCostsDialog
 
         application = QApplication.instance() or QApplication([])
         for theme in ("light", "dark"):
@@ -586,7 +586,7 @@ class PriceDocumentTests(unittest.TestCase):
         member = DOCUMENTS[1][0]
         source = read_markdown(library, member)
         write_markdown(library, member, source + "\n\nTexto técnico revisado.\n", _signature(library))
-        with patch("tools.price_justification.document.LIBRARY_PATH", library):
+        with patch("tools.redaccion.price_justification.document.LIBRARY_PATH", library):
             text = narrative_text(self.app, {})
         self.assertIn("Texto técnico revisado.", text)
         with self.assertRaisesRegex(ValueError, "sin cerrar"):
@@ -604,8 +604,8 @@ class PriceDocumentTests(unittest.TestCase):
         from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QWidget
         from tools._library_editor import read_markdown
         from tools._library_history import read_revisions
-        from tools.pptp.qt_window import LibraryEditorQt
-        from tools.price_justification.qt_window import PriceJustificationWindowQt
+        from tools.redaccion.pptp.qt_window import LibraryEditorQt
+        from tools.redaccion.price_justification.qt_window import PriceJustificationWindowQt
 
         class ProjectWidget(QWidget, ReportProject):
             """Combina los datos del proyecto de prueba con un padre Qt."""
@@ -617,8 +617,8 @@ class PriceDocumentTests(unittest.TestCase):
         library = self.folder / "library.zip"
         shutil.copyfile(LIBRARY_PATH, library)
         with (
-            patch("tools.price_justification.qt_window.LIBRARY_PATH", library),
-            patch("tools.price_justification.document.LIBRARY_PATH", library),
+            patch("tools.redaccion.price_justification.qt_window.LIBRARY_PATH", library),
+            patch("tools.redaccion.price_justification.document.LIBRARY_PATH", library),
             patch.object(QMessageBox, "critical") as error,
             patch.object(QMessageBox, "information"),
         ):
@@ -854,7 +854,7 @@ class PriceDocumentTests(unittest.TestCase):
         target = self.folder / "previous.pdf"
         target.write_bytes(b"previous")
         with patch(
-            "tools.price_justification.document._write_pdf", side_effect=ValueError("error de prueba"),
+            "tools.redaccion.price_justification.document._write_pdf", side_effect=ValueError("error de prueba"),
         ), self.assertRaisesRegex(ValueError, "error de prueba"):
             write_document(self.app, target, {})
         self.assertEqual(target.read_bytes(), b"previous")
@@ -867,10 +867,10 @@ class PriceDocumentTests(unittest.TestCase):
         from budget_reports import CERTIFICATION_REPORT_NAMES, write_certification_pdf, write_pdf
         from odt_reports import _tag, write_certification_odt, write_report_odt
         from tools._shared.scheduling import PlanActivity, PlanParams
-        from tools.planning.document import write_planning_report
-        from tools.rcd import RcdState
-        from tools.rcd.document import write_study
-        from tools.pptp.document import write_document as write_pptp
+        from tools.redaccion.planning.document import write_planning_report
+        from tools.redaccion.rcd import RcdState
+        from tools.redaccion.rcd.document import write_study
+        from tools.redaccion.pptp.document import write_document as write_pptp
 
         authors = "Autora Alfa\nAutor Beta"
         names = authors.splitlines()
@@ -1031,16 +1031,16 @@ class PriceWindowTests(unittest.TestCase):
         window = self.app._project_windows[-1]
         window.variables["annual_hours"].set("NaN")
         with (
-            patch("tools.price_justification.messagebox.showerror") as error,
-            patch("tools.price_justification.filedialog.asksaveasfilename") as choose,
+            patch("tools.redaccion.price_justification.messagebox.showerror") as error,
+            patch("tools.redaccion.price_justification.filedialog.asksaveasfilename") as choose,
         ):
             window._export()
         error.assert_called_once()
         choose.assert_not_called()
         window.variables["annual_hours"].set("1736")
         with (
-            patch("tools.price_justification.filedialog.asksaveasfilename", return_value=""),
-            patch("tools.price_justification.write_document") as write,
+            patch("tools.redaccion.price_justification.filedialog.asksaveasfilename", return_value=""),
+            patch("tools.redaccion.price_justification.write_document") as write,
         ):
             window._export()
         write.assert_not_called()
@@ -1066,7 +1066,7 @@ class PriceWindowTests(unittest.TestCase):
 
         library = self.folder / "library.zip"
         shutil.copyfile(LIBRARY_PATH, library)
-        with patch("tools.price_justification.LIBRARY_PATH", library):
+        with patch("tools.redaccion.price_justification.LIBRARY_PATH", library):
             open_tool(self.app)
             window = self.app._project_windows[-1]
             window.open_library_editor()
@@ -1079,8 +1079,8 @@ class PriceWindowTests(unittest.TestCase):
             self.assertIn("Revisión visible", dict(load_documents(library))[member])
             window.library_editor.dirty = True
             with (
-                patch("tools.price_justification.messagebox.showerror") as error,
-                patch("tools.price_justification.filedialog.asksaveasfilename") as choose,
+                patch("tools.redaccion.price_justification.messagebox.showerror") as error,
+                patch("tools.redaccion.price_justification.filedialog.asksaveasfilename") as choose,
             ):
                 window._export()
             error.assert_called_once()

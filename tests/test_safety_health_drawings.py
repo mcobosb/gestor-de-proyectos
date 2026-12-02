@@ -23,11 +23,11 @@ from pypdf import PdfReader
 from budget_core import ProjectItem
 from budget_reports import ReportSettings
 from odt_reports import _tag
-from tools.safety_health import restore_project_state, serialize_state
-from tools.safety_health.document import (
+from tools.redaccion.safety_health import restore_project_state, serialize_state
+from tools.redaccion.safety_health.document import (
     _Block, _StudyContent, _write_odt, _write_pdf, write_study_report,
 )
-from tools.safety_health.drawings import (
+from tools.redaccion.safety_health.drawings import (
     LIBRARY, SHEETS, DrawingSheet, _filled_title_block, add_user_sheet, available_sheets, read_sheet,
     group_sheets_by_page, prepare_svg_for_qt, render_drawings, restore_drawings, selected_sheets,
 )
@@ -44,7 +44,7 @@ class SafetyDrawingsTests(unittest.TestCase):
         self.library = TemporaryDirectory()
         self.addCleanup(self.library.cleanup)
         patcher = patch(
-            "tools.safety_health.drawings.user_library_directory",
+            "tools.redaccion.safety_health.drawings.user_library_directory",
             return_value=Path(self.library.name) / "fichas",
         )
         patcher.start()
@@ -268,8 +268,8 @@ class SafetyDrawingsTests(unittest.TestCase):
                         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size}">'
                         f'<rect width="100%" height="100%" fill="{color}"/></svg>',
                     )
-            with patch("tools.safety_health.drawings.SHEETS", sheets), \
-                 patch("tools.safety_health.drawings.LIBRARY", archive_path):
+            with patch("tools.redaccion.safety_health.drawings.SHEETS", sheets), \
+                 patch("tools.redaccion.safety_health.drawings.LIBRARY", archive_path):
                 selected = {sheet.code: True for sheet in sheets}
                 images = render_drawings(app, {"paper": "A3", "selected": selected})
                 self.assertEqual(len(images), 1)
@@ -583,7 +583,7 @@ class SafetyDrawingsTests(unittest.TestCase):
                         ],
                     )
                     with patch(
-                        "tools.safety_health.document._build_study_content",
+                        "tools.redaccion.safety_health.document._build_study_content",
                         return_value=content,
                     ):
                         write_study_report(app, target)
