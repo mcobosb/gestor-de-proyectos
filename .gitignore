@@ -51,6 +51,8 @@ plantillas/*
 /plantilla.odt
 /tools/redaccion/safety_health/fichas_planos/
 !tools/redaccion/safety_health/datos/seguridad_salud_relaciones_bcca2023.csv
+!tools/redaccion/quality_assurance/pac_matriz.csv
+!tools/redaccion/quality_assurance/ens_detalle.csv
 
 # Resultados de pruebas y archivos temporales.
 .pytest_cache/

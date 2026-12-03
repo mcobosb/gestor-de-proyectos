@@ -85,7 +85,8 @@ foreach ($requiredResource in @(
     "redaccion\price_justification\BIBLIOTECA.zip",
     "redaccion\rcd\BIBLIOTECA.zip",
     "redaccion\quality_assurance\BIBLIOTECA.zip",
-    "redaccion\quality_assurance\Plan_Aseguramiento_Calidad_CTE_CE_PG3-v2.xlsx",
+    "redaccion\quality_assurance\pac_matriz.csv",
+    "redaccion\quality_assurance\ens_detalle.csv",
     "redaccion\rcd\Codigos_LER_BCCA2023.csv",
     "BCCA2023_V02.bc3"
 )) {
