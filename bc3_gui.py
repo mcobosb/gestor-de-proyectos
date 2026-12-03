@@ -1,6 +1,37 @@
 """Punto de entrada PySide6 y fachada compatible de los modelos presupuestarios."""
 from __future__ import annotations
 
+from budget_config import APPLICATION_NAME, APPLICATION_RELEASE_DATE, APPLICATION_VERSION
+from budget_core import (
+    Bc3Dataset,
+    Concept,
+    MeasurementLine,
+    ProjectItem,
+    find_bc3_files,
+    format_chapter_code,
+    format_currency,
+    format_measurement_lines,
+    parse_float,
+    parse_measurement_lines,
+)
+
+__all__ = [
+    "APPLICATION_NAME",
+    "APPLICATION_RELEASE_DATE",
+    "APPLICATION_VERSION",
+    "Bc3Dataset",
+    "Concept",
+    "MeasurementLine",
+    "ProjectItem",
+    "find_bc3_files",
+    "format_chapter_code",
+    "format_currency",
+    "format_measurement_lines",
+    "parse_float",
+    "parse_measurement_lines",
+    "main",
+]
+
 
 def main() -> int:
     """Inicia la aplicación PySide6 o el proceso auxiliar de geometría IFC."""
