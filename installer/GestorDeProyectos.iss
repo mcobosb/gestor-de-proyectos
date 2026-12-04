@@ -139,7 +139,12 @@ begin
   NewDir := ExpandConstant('{app}\tools\redaccion\') + ModuleName;
   NewPath := NewDir + '\BIBLIOTECA.zip';
   if FileExists(OldPath) and not FileExists(NewPath) then begin
-    if not ForceDirectories(NewDir) or not FileCopy(OldPath, NewPath, True) then
+    if not ForceDirectories(NewDir) or not
+#if Ver >= EncodeVer(7, 0, 0)
+      CopyFile(OldPath, NewPath, True) then
+#else
+      FileCopy(OldPath, NewPath, True) then
+#endif
       RaiseException('No se pudo conservar la biblioteca existente: ' + OldPath);
   end;
 end;
