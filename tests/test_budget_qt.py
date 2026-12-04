@@ -2661,15 +2661,20 @@ class BudgetQtWindowTests(unittest.TestCase):
                 with patch("PySide6.QtWidgets.QInputDialog.getText",
                            side_effect=[("03", True), ("Nuevo capítulo", True)]):
                     invoke(window.budget_tree.topLevelItem(0), "Añadir capítulo…")
-                self.assertEqual(window.chapter_order, ["01#", "03#", "02#"])
+                self.assertEqual(window.chapter_order, ["01#", "02#"])
+                self.assertEqual(window.subchapters, {"01#": ["03#"]})
                 chapter = window.budget_tree.topLevelItem(0)
                 chapter.setExpanded(True)
                 self.application.processEvents()
                 with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-                    invoke(chapter.child(1), "Eliminar partida…")
-                    invoke(window.budget_tree.topLevelItem(1), "Eliminar capítulo…")
+                    invoke(chapter.child(2), "Eliminar partida…")
+                    chapter = window.budget_tree.topLevelItem(0)
+                    chapter.setExpanded(True)
+                    self.application.processEvents()
+                    invoke(chapter.child(0), "Eliminar subcapítulo…")
                 self.assertEqual([item.code for item in window.budget_items], ["P1", "P2", "P3"])
                 self.assertEqual(window.chapter_order, ["01#", "02#"])
+                self.assertEqual(window.subchapters, {"01#": []})
             finally:
                 window.is_dirty = False
                 window.close()
@@ -3465,6 +3470,51 @@ class BudgetQtWindowTests(unittest.TestCase):
                 window.undo_last_action()
                 self.assertEqual(window.subchapters, {})
                 self.assertEqual(window.budget_tree.topLevelItem(0).childCount(), 0)
+            finally:
+                window.is_dirty = False
+                window.close()
+
+    def test_create_chapter_uses_visible_level_context(self) -> None:
+        """Crea en el capítulo abierto y solo usa la raíz fuera de él."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                window.chapter_order = ["01#"]
+                window.budget_items = [
+                    ProjectItem("P1", "01#", "ud", "Partida", 1, 10),
+                ]
+                window.refresh_budget_tree()
+                window.budget_level_button.click()
+                window._budget_item_double_clicked(window.budget_tree.topLevelItem(0), 0)
+                self.assertEqual(window.budget_tree.selectedItems(), [])
+                with patch("budget_qt_window.QInputDialog.getText", side_effect=[
+                    ("S1", True), ("Subcapítulo", True),
+                ]):
+                    window.add_chapter()
+                self.assertEqual(window.chapter_order, ["01#"])
+                self.assertEqual(window.subchapters, {"01#": ["S1#"]})
+
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(1))
+                with patch("budget_qt_window.QInputDialog.getText", side_effect=[
+                    ("S2", True), ("Otro subcapítulo", True),
+                ]):
+                    window._context_add_chapter()
+                self.assertEqual(window.subchapters["01#"], ["S1#", "S2#"])
+
+                window.budget_level_back.click()
+                with patch("budget_qt_window.QInputDialog.getText", side_effect=[
+                    ("02", True), ("Capítulo exterior", True),
+                ]):
+                    window.add_chapter()
+                self.assertEqual(window.chapter_order, ["01#", "02#"])
+
+                window._budget_item_double_clicked(window.budget_tree.topLevelItem(0), 0)
+                window.toggle_budget_resource_filter("3")
+                with patch.object(window, "_add_chapter_after") as add_root:
+                    window.add_chapter()
+                    add_root.assert_called_once_with(None)
             finally:
                 window.is_dirty = False
                 window.close()

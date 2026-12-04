@@ -2472,11 +2472,17 @@ class BudgetMainWindow(QMainWindow):
             self._mark_dirty()
 
     def add_chapter(self) -> None:
-        """Crea un subcapítulo en el capítulo seleccionado o un capítulo nuevo."""
-        row = self.budget_tree.currentItem()
+        """Crea un subcapítulo en el capítulo seleccionado o abierto."""
+        selected = self.budget_tree.selectedItems()
+        row = selected[0] if selected else None
         if row is not None and row.data(0, ROW_KIND) == "chapter":
             self._add_subchapter(str(row.data(0, ROW_DATA)))
             return
+        if self._budget_level_mode and not self.budget_resource_filter:
+            for kind, code in reversed(self._budget_level_path):
+                if kind == "chapter":
+                    self._add_subchapter(code)
+                    return
         self._add_chapter_after(None)
 
     def _add_subchapter(self, chapter: str) -> None:
@@ -2710,11 +2716,17 @@ class BudgetMainWindow(QMainWindow):
         self._add_manual_item_at(chapter, subchapter, position)
 
     def _context_add_chapter(self) -> None:
-        """Añade un capítulo después del capítulo de la fila seleccionada."""
+        """Crea en el capítulo seleccionado o abierto, o después de la partida."""
         row = self.budget_tree.currentItem()
         location = self._budget_row_location(row) if row is not None else None
         if location is not None:
-            self._add_chapter_after(location[0])
+            if row.data(0, ROW_KIND) == "chapter" or (
+                self._budget_level_mode and not self.budget_resource_filter
+                and self._budget_level_path
+            ):
+                self.add_chapter()
+            else:
+                self._add_chapter_after(location[0])
 
     def _context_delete_subchapter(self) -> None:
         """Elimina un subcapítulo y sus partidas solo en el capítulo elegido."""

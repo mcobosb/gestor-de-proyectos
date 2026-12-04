@@ -475,14 +475,17 @@ abriendo el formulario completo de la partida o del capítulo.
 En la barra principal hay botones independientes para añadir capítulo o
 subcapítulo, partida, mano de obra, maquinaria, material y otros recursos.
 Al seleccionar un capítulo, su botón crea un subcapítulo, que se conserva
-aunque no tenga partidas; sin un capítulo seleccionado crea un capítulo.
+aunque no tenga partidas. En la navegación por niveles también lo crea dentro
+del capítulo abierto, incluso sin seleccionar ninguna fila. Fuera de un capítulo
+y sin ningún capítulo seleccionado, crea un capítulo en el nivel exterior.
 Los recursos se añaden a la descomposición de la partida seleccionada y su
 coste recalcula el precio directo y los costes indirectos. Si la partida tenía
 un precio sin descomposición, se solicita confirmación antes de sustituirlo.
 **Otros** permite elegir entre auxiliar y porcentual; el porcentaje se calcula
 sobre los recursos anteriores y requiere que exista al menos uno.
 También puedes añadir o eliminar elementos con el botón derecho sobre una fila;
-una partida nueva se inserta después de la partida seleccionada.
+al añadir un capítulo sobre un capítulo seleccionado se crea un subcapítulo.
+Una partida nueva se inserta después de la partida seleccionada.
 
 El panel de referencias tiene el mismo botón de navegación por niveles. En la
 vista completa, haz doble clic en una rama para desplegarla o contraerla; el
