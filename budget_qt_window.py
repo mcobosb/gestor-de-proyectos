@@ -121,6 +121,16 @@ REFERENCE_PENDING = Qt.ItemDataRole.UserRole + 2
 REFERENCE_GROUP = Qt.ItemDataRole.UserRole + 3
 
 
+def _component_total(rows: list[tuple[Concept, float, float]]) -> float:
+    """Suma los importes de los recursos redondeados por línea."""
+    return float(sum(
+        (Decimal(str(quantity)) * Decimal(str(price))).quantize(
+            Decimal("0.01"), rounding="ROUND_HALF_UP"
+        )
+        for _, quantity, price in rows
+    ))
+
+
 class _BudgetTextDelegate(QStyledItemDelegate):
     """Edita únicamente el texto de capítulos y partidas en la propia fila."""
 
@@ -898,7 +908,7 @@ class BudgetMainWindow(QMainWindow):
         return panel
 
     def _build_components_panel(self) -> QWidget:
-        """Crea la tabla de componentes calculados de la partida."""
+        """Crea la tabla y los controles de los componentes de la partida."""
         panel = QWidget()
         layout = QVBoxLayout(panel)
         self.component_table = QTableWidget(0, 5)
@@ -907,7 +917,10 @@ class BudgetMainWindow(QMainWindow):
         )
         self.component_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.component_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.component_table.doubleClicked.connect(self.edit_component)
         layout.addWidget(self.component_table)
+        self._component_edit_button = QPushButton("Editar", clicked=self.edit_component)
+        layout.addWidget(self._component_edit_button)
         return panel
 
     def _build_reference_panel(self) -> QWidget:
@@ -1307,6 +1320,7 @@ class BudgetMainWindow(QMainWindow):
         self.description.setReadOnly(enabled)
         for button in self._measurement_edit_buttons:
             button.setEnabled(not enabled)
+        self._component_edit_button.setEnabled(not enabled)
 
     def _open_certification_view(self, dataset: Bc3Dataset) -> bool:
         """Muestra un BC3 de certificación sin crear un proyecto editable."""
@@ -2600,15 +2614,95 @@ class BudgetMainWindow(QMainWindow):
             except ValueError as error:
                 QMessageBox.warning(self, "Descomposición incompleta", str(error))
                 return
-            total = sum(
-                (Decimal(str(q)) * Decimal(str(price))).quantize(Decimal("0.01"), rounding="ROUND_HALF_UP")
-                for _, q, price in rows
-            )
+            total = _component_total(rows)
             item.decomposition = candidate.decomposition
             item.component_concepts = candidate.component_concepts
             item.component_types = candidate.component_types
             item.component_prices = candidate.component_prices
-            item.set_indirect_costs(self.report_settings.indirect_costs, float(total))
+            item.set_indirect_costs(self.report_settings.indirect_costs, total)
+            self.refresh_budget_tree()
+            self._select_budget_item(index)
+            self._show_item_details(item)
+            self._mark_dirty()
+        finally:
+            self._release_item_lock(item.storage_id)
+
+    def edit_component(self, *_args) -> None:
+        """Edita un recurso propio de la partida y recalcula sus costes."""
+        if self.certification_read_only:
+            return
+        index = self.selected_budget_index
+        row = self.component_table.currentRow()
+        if index is None or not 0 <= index < len(self.budget_items) or row < 0:
+            QMessageBox.information(self, "Sin selección", "Selecciona un recurso de la partida.")
+            return
+        item = self.budget_items[index]
+        rows = item.cost_components(self._component_dataset(item), strict=False)
+        if row >= len(item.decomposition) or row >= len(rows) or (
+            rows[row][0].code != item.decomposition[row][0]
+        ):
+            QMessageBox.information(self, "Línea calculada", "Esta línea se calcula automáticamente.")
+            return
+        if not self._acquire_item_lock(item):
+            return
+        try:
+            code, quantity = item.decomposition[row]
+            concept, _, price = rows[row]
+            is_percentage = "%" in code
+            editor = ResourceEditor(self, "%" if is_percentage else self._budget_concept_type(item, code))
+            editor.setWindowTitle("Editar recurso")
+            editor.code.setText(code)
+            editor.code.setReadOnly(True)
+            editor.unit.setText(concept.unit)
+            editor.summary.setText(concept.summary)
+            quantity_value = float(Decimal(str(quantity)) * 100) if is_percentage else quantity
+            editor.quantity.setDecimals(
+                min(12, max(4, -Decimal(str(quantity_value)).as_tuple().exponent))
+            )
+            editor.quantity.setRange(-1_000_000_000_000, 1_000_000_000_000)
+            editor.quantity.setValue(quantity_value)
+            editor.price.setDecimals(min(12, max(4, -Decimal(str(price)).as_tuple().exponent)))
+            editor.price.setRange(-1_000_000_000_000, 1_000_000_000_000)
+            editor.price.setValue(price)
+            initial_quantity = editor.quantity.value()
+            initial_price = editor.price.value()
+            if editor.exec() != QDialog.DialogCode.Accepted:
+                return
+            summary = editor.summary.text().strip()
+            unit = editor.unit.text().strip()
+            if not summary and concept.summary.strip():
+                QMessageBox.warning(self, "Datos inválidos", "Indica un resumen para el recurso.")
+                return
+            quantity_changed = editor.quantity.value() != initial_quantity
+            price_changed = not is_percentage and editor.price.value() != initial_price
+            concept_changed = summary != concept.summary or unit != concept.unit
+            if not (quantity_changed or price_changed or concept_changed):
+                return
+            candidate = deepcopy(item)
+            if quantity_changed:
+                new_quantity = editor.quantity.value()
+                candidate.decomposition[row] = (
+                    code, new_quantity / 100 if is_percentage else new_quantity
+                )
+            if price_changed:
+                candidate.component_prices[code] = editor.price.value()
+            if concept_changed:
+                updated_concept = deepcopy(concept)
+                updated_concept.summary = summary
+                updated_concept.unit = unit
+                candidate.component_concepts[code] = updated_concept
+            if quantity_changed or price_changed:
+                try:
+                    updated_rows = candidate.cost_components(self._component_dataset(item), reconcile=False)
+                except ValueError as error:
+                    QMessageBox.warning(self, "Descomposición incompleta", str(error))
+                    return
+                candidate.set_indirect_costs(item.indirect_costs, _component_total(updated_rows))
+            item.decomposition = candidate.decomposition
+            item.component_prices = candidate.component_prices
+            item.component_concepts = candidate.component_concepts
+            item.unit_price = candidate.unit_price
+            item.direct_unit_price = candidate.direct_unit_price
             self.refresh_budget_tree()
             self._select_budget_item(index)
             self._show_item_details(item)

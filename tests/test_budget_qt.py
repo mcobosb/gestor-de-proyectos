@@ -3690,6 +3690,187 @@ class BudgetQtWindowTests(unittest.TestCase):
                 window.is_dirty = False
                 window.close()
 
+    def test_edit_decomposition_updates_prices_and_persists_per_item(self) -> None:
+        """Edita una partida importada sin cambiar la base ni las demás partidas."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                base = Bc3Dataset.__new__(Bc3Dataset)
+                base.path = Path(directory) / "base.bc3"
+                base.concepts = {
+                    "MO": Concept("MO", "h", "Operario", 10, "1"),
+                    "%AUX": Concept("%AUX", "%", "Auxiliares", 0, "%"),
+                }
+                window.reference_bases = [base]
+                window.report_settings.indirect_costs = 10
+                item = ProjectItem(
+                    "P", "01#", "ud", "Partida", unit_price=21,
+                    source="BCCA", reference_base="base",
+                    decomposition=[("MO", 2), ("%AUX", 0.05)],
+                )
+                item.set_indirect_costs(10)
+                other = ProjectItem(
+                    "P2", "01#", "ud", "Otra partida", unit_price=21,
+                    source="BCCA", reference_base="base",
+                    decomposition=[("MO", 2), ("%AUX", 0.05)],
+                )
+                other.set_indirect_costs(10)
+                window.budget_items = [item, other]
+                window.chapter_order = ["01#"]
+                window.refresh_budget_tree()
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0).child(0))
+                window._reset_history()
+
+                def edit_resource(quantity: float, price: float | None = None) -> None:
+                    """Rellena el editor abierto por la tabla."""
+                    editor = QApplication.activeModalWidget()
+                    self.assertIsNotNone(editor)
+                    editor.quantity.setValue(quantity)
+                    if price is not None:
+                        editor.price.setValue(price)
+                        editor.summary.setText("Operario actualizado")
+                    editor.accept()
+
+                window.component_table.setCurrentCell(0, 3)
+                QTimer.singleShot(0, lambda: edit_resource(3, 12))
+                window.component_table.doubleClicked.emit(window.component_table.model().index(0, 3))
+                self.assertEqual(item.unit_price, 41.58)
+                self.assertEqual(item.decomposition[0], ("MO", 3))
+                self.assertEqual(item.component_prices["MO"], 12)
+                self.assertEqual(item.component_concepts["MO"].summary, "Operario actualizado")
+                self.assertEqual(base.concepts["MO"].price, 10)
+                self.assertEqual(base.concepts["MO"].summary, "Operario")
+                self.assertEqual(other.unit_price, 23.1)
+                self.assertEqual(other.component_prices, {})
+
+                window.component_table.setCurrentCell(1, 2)
+                QTimer.singleShot(0, lambda: edit_resource(10))
+                window.edit_component()
+                self.assertEqual(item.decomposition[1], ("%AUX", 0.1))
+                self.assertEqual(item.unit_price, 43.56)
+                path = Path(directory) / "precios.json"
+                write_project(path, window._project_payload())
+                loaded = read_project(path, ReportSettings()).items[0]
+                self.assertEqual(loaded.component_prices["MO"], 12)
+                self.assertEqual(loaded.component_concepts["MO"].summary, "Operario actualizado")
+                self.assertEqual(loaded.decomposition, item.decomposition)
+                self.assertEqual(loaded.unit_price, 43.56)
+                window.undo_last_action()
+                self.assertEqual(window.budget_items[0].unit_price, 41.58)
+            finally:
+                window.is_dirty = False
+                window.close()
+
+    def test_edit_decomposition_protects_calculated_rows_and_read_only(self) -> None:
+        """Las líneas calculadas y las certificaciones no permiten editar."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                item = ProjectItem(
+                    "P", "01#", "ud", "Partida", unit_price=20,
+                    decomposition=[("MO", 2)], component_prices={"MO": 10},
+                )
+                item.set_indirect_costs(10)
+                window.budget_items = [item]
+                window.chapter_order = ["01#"]
+                window.refresh_budget_tree()
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0).child(0))
+                window.component_table.setCurrentCell(1, 0)
+                with patch("budget_qt_window.ResourceEditor") as editor, patch.object(
+                    QMessageBox, "information"
+                ):
+                    window.edit_component()
+                    editor.assert_not_called()
+                    window._set_certification_read_only(True)
+                    window.component_table.setCurrentCell(0, 0)
+                    window.edit_component()
+                    editor.assert_not_called()
+                self.assertEqual(item.unit_price, 22)
+            finally:
+                window.is_dirty = False
+                window.close()
+
+    def test_edit_decomposition_preserves_data_on_cancel_lock_or_missing_prices(self) -> None:
+        """No confirma cambios cancelados, bloqueados o con recursos sin resolver."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                item = ProjectItem(
+                    "P", "01#", "ud", "Partida", unit_price=50,
+                    decomposition=[("MO", 2), ("MISSING", 1)],
+                    component_prices={"MO": 10},
+                    component_concepts={"MO": Concept("MO", "h", "Operario", 10, "1")},
+                )
+                window.budget_items = [item]
+                window.chapter_order = ["01#"]
+                window.refresh_budget_tree()
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0).child(0))
+                window.component_table.setCurrentCell(0, 3)
+                with patch.object(window, "_acquire_item_lock", return_value=False), patch(
+                    "budget_qt_window.ResourceEditor"
+                ) as editor:
+                    window.edit_component()
+                    editor.assert_not_called()
+                QTimer.singleShot(0, lambda: QApplication.activeModalWidget().reject())
+                with patch.object(window, "_release_item_lock") as release:
+                    window.edit_component()
+                    release.assert_called_once_with(item.storage_id)
+
+                def change_price() -> None:
+                    """Modifica el precio antes de confirmar el diálogo."""
+                    editor = QApplication.activeModalWidget()
+                    editor.price.setValue(20)
+                    editor.accept()
+
+                QTimer.singleShot(0, change_price)
+                with patch.object(QMessageBox, "warning") as warning:
+                    window.edit_component()
+                    self.assertIn("MISSING", warning.call_args.args[2])
+                self.assertEqual(item.unit_price, 50)
+                self.assertEqual(item.component_prices, {"MO": 10})
+                self.assertEqual(item.decomposition, [("MO", 2), ("MISSING", 1)])
+            finally:
+                window.is_dirty = False
+                window.close()
+
+    def test_edit_decomposition_accepts_empty_imported_description(self) -> None:
+        """Un precio se puede actualizar aunque la referencia no tenga descripción."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                item = ProjectItem(
+                    "P", "01#", "ud", "Partida", unit_price=20,
+                    decomposition=[("MO", 2)],
+                    component_concepts={"MO": Concept("MO", "h", "", 10, "1")},
+                )
+                window.budget_items = [item]
+                window.chapter_order = ["01#"]
+                window.refresh_budget_tree()
+                window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0).child(0))
+                window.component_table.setCurrentCell(0, 3)
+
+                def change_price() -> None:
+                    """Confirma un precio nuevo sin cambiar la descripción vacía."""
+                    editor = QApplication.activeModalWidget()
+                    editor.price.setValue(12)
+                    editor.accept()
+
+                QTimer.singleShot(0, change_price)
+                window.edit_component()
+                self.assertEqual(item.unit_price, 24)
+                self.assertEqual(item.component_prices["MO"], 12)
+            finally:
+                window.is_dirty = False
+                window.close()
+
     def test_theme_ignores_destroyed_widget_in_deferred_decoration(self) -> None:
         """No accede al objeto Qt si desaparece antes de ejecutar el temporizador."""
         import shiboken6

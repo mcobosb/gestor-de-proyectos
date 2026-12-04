@@ -581,13 +581,14 @@ Se copia al descompuesto con su código, unidad, descripción, tipo y precio,
 sin modificar la base original. Si el código ya existe en esa partida, edita
 su cantidad en lugar de añadirlo otra vez.
 
-En **Costes y rendimientos**, haz doble clic en la descripción de un componente
-para modificarla solo en esa partida. Los textos editados y los precios básicos
-copiados se guardan en el JSON del proyecto y se usan en los informes.
-Selecciona un componente en esta tabla o en el árbol y pulsa **↑** o **↓**
-para moverlo dentro de su descompuesto. Los porcentajes se recalculan según
-su nueva posición; las líneas calculadas de redondeo e indirectos no se mueven.
-Estas operaciones admiten **Deshacer**.
+En la pestaña **Descomposición**, selecciona un recurso y pulsa **Editar** o
+haz doble clic sobre él. Puedes modificar su unidad, descripción, cantidad y
+precio; en los recursos porcentuales se edita el porcentaje y su precio se
+calcula automáticamente. Los cambios afectan solo a esa partida, no a la base
+de referencia ni a otras partidas. El precio de la unidad de obra y los costes
+indirectos se recalculan, se guardan en el proyecto y se usan en los informes.
+Las líneas calculadas de redondeo y costes indirectos no se pueden editar.
+La edición admite **Deshacer**.
 
 ## 4. Editar las mediciones
 
@@ -606,8 +607,7 @@ Cada cambio actualiza la cantidad e importe de la partida y los totales del
 capítulo y presupuesto. Después guarda el proyecto.
 
 La pestaña **Texto de la partida** permite editar su descripción extensa.
-En **Costes y rendimientos**, el doble clic permite editar cantidades o precios
-de recursos de la descomposición.
+En **Descomposición**, el doble clic permite editar los recursos de la partida.
 
 ## 5. Configurar los informes
 
