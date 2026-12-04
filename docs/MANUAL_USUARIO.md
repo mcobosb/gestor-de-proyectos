@@ -488,6 +488,9 @@ doble clic en una partida la añade al presupuesto. En la vista por niveles,
 el doble clic abre el siguiente nivel y la flecha de regreso vuelve al anterior.
 Usa **Añadir referencia** para copiar una partida o un capítulo seleccionado.
 Los anchos de todas las columnas de referencias se pueden ajustar manualmente.
+Pulsa el icono **Separar base de referencia** en la cabecera para trabajar con
+ella en una ventana independiente. El icono **Integrar base de referencia** o
+cerrar esa ventana devuelve el panel a la ventana principal sin perder su estado.
 
 Al crear, duplicar o incorporar partidas desde una base de referencia o un
 presupuesto BC3, el resumen y la descripción se convierten a mayúsculas.

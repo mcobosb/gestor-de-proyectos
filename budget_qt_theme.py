@@ -245,6 +245,28 @@ def budget_tree_icon(widget: QWidget) -> QIcon:
     return QIcon(pixmap)
 
 
+def reference_window_icon(widget: QWidget, detached: bool) -> QIcon:
+    """Dibuja una ventana y una flecha de salida o de regreso."""
+    pixmap = QPixmap(32, 32)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    with QPainter(pixmap) as painter:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(widget.palette().color(QPalette.ColorRole.WindowText), 2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.drawRoundedRect(QRectF(3, 10, 19, 18), 1, 1)
+        painter.drawLine(QLineF(3, 15, 22, 15))
+        painter.drawLine(QLineF(15, 19, 28, 6))
+        if detached:
+            painter.drawLine(QLineF(15, 19, 15, 13))
+            painter.drawLine(QLineF(15, 19, 21, 19))
+        else:
+            painter.drawLine(QLineF(28, 6, 22, 6))
+            painter.drawLine(QLineF(28, 6, 28, 12))
+    return QIcon(pixmap)
+
+
 def certification_icon(widget: QWidget) -> QIcon:
     """Dibuja un sello con una marca de validación para certificaciones."""
     pixmap = QPixmap(32, 32)
@@ -361,6 +383,8 @@ def decorate_widget(widget: QWidget) -> None:
     for button in widget.findChildren(QToolButton):
         if button.objectName() in {"budgetLevelMode", "referenceLevelMode"}:
             button.setIcon(budget_tree_icon(button))
+        elif button.objectName() == "referenceWindowToggle":
+            button.setIcon(reference_window_icon(button, bool(button.property("detached"))))
         elif button.property("budgetAddKind"):
             button.setIcon(budget_add_icon(button, str(button.property("budgetAddKind"))))
     for button in widget.findChildren(QPushButton):

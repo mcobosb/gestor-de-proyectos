@@ -331,6 +331,104 @@ class BudgetQtWindowTests(unittest.TestCase):
                 header.resizeSection(column, width + 40)
                 self.assertEqual(header.sectionSize(column), width + 40)
 
+    def test_reference_panel_detaches_and_reattaches_without_losing_state(self) -> None:
+        """Mantiene selección, búsqueda y copia al mover el panel entre ventanas."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.deleteLater)
+            self.addCleanup(window.close)
+            self.addCleanup(setattr, window, "is_dirty", False)
+            path = Path(directory) / "base.bc3"
+            path.touch()
+            base = Bc3Dataset(path)
+            base.root_codes = ["P1"]
+            base.concepts = {"P1": Concept("P1", "ud", "Partida", 12)}
+            window.reference_bases = [base]
+            window.refresh_reference_tree()
+            window.show()
+            self.application.processEvents()
+            tree = window.reference_tree
+            tree.setCurrentItem(tree.topLevelItem(0))
+            self.assertEqual(window.selected_reference, (0, "P1"))
+            button = window.reference_detach_button
+            self.assertEqual(button.text(), "")
+            self.assertFalse(button.icon().isNull())
+            separate_icon = button.icon().pixmap(32, 32).toImage()
+            self.assertEqual(button.accessibleName(), "Separar base de referencia")
+
+            button.click()
+            self.application.processEvents()
+            self.assertNotEqual(button.icon().pixmap(32, 32).toImage(), separate_icon)
+            self.assertEqual(button.accessibleName(), "Integrar base de referencia")
+            self.assertTrue(window._reference_window.isVisible())
+            self.assertTrue(window._reference_window.isWindow())
+            self.assertIsNone(window._reference_window.parent())
+            self.assertEqual(window._panel_splitter.count(), 1)
+            self.assertIs(tree.window(), window._reference_window)
+            self.assertEqual(window.selected_reference, (0, "P1"))
+            window.add_selected_reference()
+            self.assertEqual([item.code for item in window.budget_items], ["P1"])
+            window.reference_search.setText("Partida")
+
+            window.reference_detach_button.click()
+            self.application.processEvents()
+            self.assertFalse(window._reference_window.isVisible())
+            self.assertEqual(window._panel_splitter.count(), 2)
+            self.assertIs(tree.window(), window)
+            self.assertEqual(window.reference_search.text(), "Partida")
+
+            window.reference_detach_button.click()
+            window._reference_window.close()
+            self.application.processEvents()
+            self.assertEqual(window._panel_splitter.count(), 2)
+            self.assertIs(tree.window(), window)
+            self.assertEqual(button.text(), "")
+            self.assertEqual(button.icon().pixmap(32, 32).toImage(), separate_icon)
+            self.assertEqual(button.accessibleName(), "Separar base de referencia")
+
+    def test_reference_window_follows_confirmed_main_window_close(self) -> None:
+        """Conserva la ventana separada si se cancela el cierre del proyecto."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.deleteLater)
+            self.addCleanup(window.close)
+            window.show()
+            window.reference_detach_button.click()
+            with patch.object(window, "_confirm_project_change", return_value=False):
+                self.assertFalse(window.close())
+            self.assertTrue(window._reference_window.isVisible())
+            self.assertEqual(window._panel_splitter.count(), 1)
+            with patch.object(window, "_confirm_project_change", return_value=True):
+                self.assertTrue(window.close())
+            self.assertFalse(window._reference_window.isVisible())
+            self.assertEqual(window._panel_splitter.count(), 2)
+
+    def test_reference_window_icon_follows_theme_in_both_states(self) -> None:
+        """Actualiza el icono según el tema también con el panel separado."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                window.show()
+                for detached in (False, True):
+                    if detached:
+                        window.reference_detach_button.click()
+                    apply_theme(self.application, "light")
+                    light = window.reference_detach_button.icon().pixmap(32, 32).toImage()
+                    apply_theme(self.application, "dark")
+                    dark = window.reference_detach_button.icon().pixmap(32, 32).toImage()
+                    self.assertNotEqual(light, dark)
+            finally:
+                window.close()
+                window.deleteLater()
+                self.application.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                apply_theme(self.application, "system")
+
     def test_project_folder_picker_rename_editor_fits_row(self) -> None:
         """El editor de nombres de carpeta cabe en su fila del selector."""
         with tempfile.TemporaryDirectory() as directory:

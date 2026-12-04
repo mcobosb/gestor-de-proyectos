@@ -93,6 +93,7 @@ from budget_qt_theme import (
     budget_add_icon,
     budget_tree_icon,
     information_icon,
+    reference_window_icon,
     search_icon,
     tool_icon,
 )
@@ -252,6 +253,17 @@ class _PanelTitle(QLabel):
         self.setToolTip(self._title if visible != self._title else "")
 
 
+class _ReferenceWindow(QWidget):
+    """Ventana independiente que devuelve el panel al cerrarse."""
+
+    closing = Signal()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Solicita la reintegración antes de ocultar la ventana."""
+        self.closing.emit()
+        super().closeEvent(event)
+
+
 class BudgetMainWindow(QMainWindow):
     """Ventana principal Qt para editar proyectos de presupuesto."""
 
@@ -389,14 +401,46 @@ class BudgetMainWindow(QMainWindow):
         main = QWidget()
         layout = QVBoxLayout(main)
         add_reference_pill(layout, "budget")
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(self._build_budget_panel())
-        splitter.addWidget(self._build_reference_panel())
-        splitter.setSizes((760, 580))
-        layout.addWidget(splitter)
+        self._panel_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._panel_splitter.addWidget(self._build_budget_panel())
+        self._reference_panel = self._build_reference_panel()
+        self._panel_splitter.addWidget(self._reference_panel)
+        self._panel_splitter.setSizes((760, 580))
+        layout.addWidget(self._panel_splitter)
         self.setCentralWidget(main)
+        self._reference_window = _ReferenceWindow()
+        self._reference_window.setWindowTitle("Base de referencia")
+        self._reference_window.setWindowIcon(self.windowIcon())
+        self._reference_window.resize(800, 700)
+        QVBoxLayout(self._reference_window).setContentsMargins(0, 0, 0, 0)
+        self._reference_window.closing.connect(self._attach_reference_panel)
+        self._reference_splitter_sizes: list[int] = []
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
+
+    def _toggle_reference_window(self) -> None:
+        """Separa el panel o lo devuelve a la ventana principal."""
+        if self._reference_window.isVisible():
+            self._reference_window.close()
+            return
+        self._reference_splitter_sizes = self._panel_splitter.sizes()
+        self._reference_window.layout().addWidget(self._reference_panel)
+        self.reference_detach_button.setProperty("detached", True)
+        self.reference_detach_button.setIcon(reference_window_icon(self.reference_detach_button, True))
+        self.reference_detach_button.setToolTip("Volver a integrar la base de referencia.")
+        self.reference_detach_button.setAccessibleName("Integrar base de referencia")
+        self._reference_window.show()
+
+    def _attach_reference_panel(self) -> None:
+        """Restituye el panel y el reparto anterior del espacio."""
+        self._panel_splitter.insertWidget(1, self._reference_panel)
+        self._reference_panel.show()
+        if self._reference_splitter_sizes:
+            self._panel_splitter.setSizes(self._reference_splitter_sizes)
+        self.reference_detach_button.setProperty("detached", False)
+        self.reference_detach_button.setIcon(reference_window_icon(self.reference_detach_button, False))
+        self.reference_detach_button.setToolTip("Abrir la base de referencia en otra ventana.")
+        self.reference_detach_button.setAccessibleName("Separar base de referencia")
 
     def _create_drop_overlay(self) -> None:
         """Crea una indicación central para soltar archivos compatibles."""
@@ -832,6 +876,14 @@ class BudgetMainWindow(QMainWindow):
         self.reference_heading = _PanelTitle("Sin cargar")
         titles.addWidget(self.reference_heading)
         heading.addLayout(titles, 1)
+        self.reference_detach_button = QToolButton()
+        self.reference_detach_button.setObjectName("referenceWindowToggle")
+        self.reference_detach_button.setIcon(reference_window_icon(self.reference_detach_button, False))
+        self.reference_detach_button.setIconSize(QSize(22, 22))
+        self.reference_detach_button.setAccessibleName("Separar base de referencia")
+        self.reference_detach_button.setToolTip("Abrir la base de referencia en otra ventana.")
+        self.reference_detach_button.clicked.connect(self._toggle_reference_window)
+        heading.addWidget(self.reference_detach_button)
         self.reference_level_button = QToolButton()
         self.reference_level_button.setObjectName("referenceLevelMode")
         self.reference_level_button.setCheckable(True)
@@ -920,6 +972,7 @@ class BudgetMainWindow(QMainWindow):
         ):
             event.ignore()
             return
+        self._reference_window.close()
         self._stop_collaboration()
         event.accept()
 
