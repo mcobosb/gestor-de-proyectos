@@ -196,9 +196,11 @@ modificaciones y mejoras a la base sin IVA.
 El idioma se puede cambiar desde **Archivo → Configuración… → Idioma**.
 Están disponibles español, inglés y francés. La preferencia se guarda en el
 archivo global `preferencias.json`. Los botones de la aplicación y de los
-diálogos se actualizan sin reiniciar. El selector de archivos usa el diálogo
-de Qt para que sus botones y el aviso al reemplazar un archivo existente
-respeten este idioma, aunque Windows use otro.
+diálogos se actualizan sin reiniciar. Los selectores de archivos usan el diálogo
+de Qt para respetar este idioma, aunque Windows use otro. Al elegir la carpeta
+para guardar un proyecto colaborativo en Windows se usa el selector nativo, con
+sus accesos favoritos y carpetas vinculadas; sus controles siguen el idioma de
+Windows.
 
 La píldora **Referencias**, en la ventana principal y en las herramientas,
 abre una nota breve y enlaces a las fuentes de consulta de esa ventana.

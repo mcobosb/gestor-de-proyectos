@@ -3151,11 +3151,22 @@ class BudgetMainWindow(QMainWindow):
         """Selecciona una carpeta para crear el formato colaborativo."""
         if self.certification_read_only:
             return False
-        path = QFileDialog.getExistingDirectory(
-            self,
-            translate("Selecciona una carpeta para el proyecto colaborativo", source_language="es"),
-            "",
+        native_dialogs_disabled = QApplication.testAttribute(
+            Qt.ApplicationAttribute.AA_DontUseNativeDialogs
         )
+        if sys.platform == "win32":
+            QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, False)
+        try:
+            path = QFileDialog.getExistingDirectory(
+                self,
+                translate("Selecciona una carpeta para el proyecto colaborativo", source_language="es"),
+                "",
+            )
+        finally:
+            if sys.platform == "win32":
+                QApplication.setAttribute(
+                    Qt.ApplicationAttribute.AA_DontUseNativeDialogs, native_dialogs_disabled
+                )
         if not path:
             return False
         target = Path(path)

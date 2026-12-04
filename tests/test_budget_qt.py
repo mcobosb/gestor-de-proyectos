@@ -919,6 +919,50 @@ class BudgetQtWindowTests(unittest.TestCase):
             set_language(original_language)
             apply_button_language(self.application)
 
+    def test_project_save_uses_native_windows_folder_picker_and_restores_setting(self) -> None:
+        """Activa el selector nativo solo durante la elección de destino en Windows."""
+        attribute = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
+        original = self.application.testAttribute(attribute)
+        try:
+            with tempfile.TemporaryDirectory() as directory, patch(
+                "budget_qt_window.user_data_directory", return_value=Path(directory)
+            ):
+                window = BudgetMainWindow()
+                self.addCleanup(window.close)
+                target = Path(directory) / "proyecto"
+                target.mkdir()
+                for platform, initial, expected in (
+                    ("win32", True, False),
+                    ("win32", False, False),
+                    ("linux", True, True),
+                ):
+                    with self.subTest(platform=platform, initial=initial):
+                        self.application.setAttribute(attribute, initial)
+
+                        def choose(*_args):
+                            """Comprueba el estado mientras está abierto el selector."""
+                            self.assertEqual(self.application.testAttribute(attribute), expected)
+                            return str(target)
+
+                        with (
+                            patch("budget_qt_window.sys.platform", platform),
+                            patch.object(QFileDialog, "getExistingDirectory", side_effect=choose),
+                            patch.object(window, "_write_collaborative_project", return_value=True) as write,
+                        ):
+                            self.assertTrue(window.save_project())
+                        write.assert_called_once_with(target)
+                        self.assertEqual(self.application.testAttribute(attribute), initial)
+                self.application.setAttribute(attribute, True)
+                with (
+                    patch("budget_qt_window.sys.platform", "win32"),
+                    patch.object(QFileDialog, "getExistingDirectory", side_effect=RuntimeError("error")),
+                    self.assertRaises(RuntimeError),
+                ):
+                    window.save_project_as()
+                self.assertTrue(self.application.testAttribute(attribute))
+        finally:
+            self.application.setAttribute(attribute, original)
+
     def test_document_save_picker_confirms_overwrite_after_extension_change(self) -> None:
         """Pide confirmación si la extensión elegida apunta a otro archivo existente."""
         with tempfile.TemporaryDirectory() as directory:
