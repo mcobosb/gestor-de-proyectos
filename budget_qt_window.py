@@ -13,8 +13,8 @@ import unicodedata
 import webbrowser
 from uuid import uuid4
 
-from PySide6.QtCore import QObject, QRunnable, QSignalBlocker, QSize, Qt, QThreadPool, QTimer, Signal, Slot
-from PySide6.QtGui import QAction, QCloseEvent, QColor, QKeySequence, QResizeEvent
+from PySide6.QtCore import QEvent, QObject, QRunnable, QSignalBlocker, QSize, Qt, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtGui import QAction, QCloseEvent, QColor, QKeyEvent, QKeySequence, QResizeEvent
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
@@ -407,6 +407,8 @@ class BudgetMainWindow(QMainWindow):
         self._reference_panel = self._build_reference_panel()
         self._panel_splitter.addWidget(self._reference_panel)
         self._panel_splitter.setSizes((760, 580))
+        self.budget_tree.installEventFilter(self)
+        self.reference_tree.installEventFilter(self)
         layout.addWidget(self._panel_splitter)
         self.setCentralWidget(main)
         self._reference_window = _ReferenceWindow()
@@ -418,6 +420,50 @@ class BudgetMainWindow(QMainWindow):
         self._reference_splitter_sizes: list[int] = []
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Aplica atajos únicamente a filas seleccionadas, no a sus editores."""
+        if (
+            event.type() != QEvent.Type.KeyPress or not isinstance(event, QKeyEvent)
+            or event.modifiers() != Qt.KeyboardModifier.NoModifier
+            or self.certification_read_only
+        ):
+            return super().eventFilter(watched, event)
+        if watched is self.reference_tree and event.key() == Qt.Key.Key_Left:
+            if self.selected_reference is not None and self.reference_tree.selectedItems():
+                base_index, code = self.selected_reference
+                concept = self.reference_bases[base_index].concepts.get(code)
+                parent_code = (
+                    self._reference_level_path[-1][1]
+                    if self._reference_level_mode and self._reference_level_path else None
+                )
+                if (
+                    concept is not None and concept.ctype == "0" and not is_chapter_code(code)
+                    and (parent_code is None or is_chapter_code(parent_code))
+                ):
+                    self.add_selected_reference()
+                    return True
+        elif watched is self.budget_tree:
+            if self.budget_tree.state() == QAbstractItemView.State.EditingState:
+                return super().eventFilter(watched, event)
+            selected = self.budget_tree.selectedItems()
+            if selected:
+                kind = selected[0].data(0, ROW_KIND)
+                if kind == "item" and self.selected_budget_index is not None:
+                    if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+                        self.move_selection(-1 if event.key() == Qt.Key.Key_Up else 1)
+                        return True
+                    if event.key() == Qt.Key.Key_Delete:
+                        self._delete_selected_item()
+                        return True
+                elif event.key() == Qt.Key.Key_Delete:
+                    if kind == "chapter":
+                        self.delete_selection()
+                        return True
+                    if kind == "subchapter":
+                        self._context_delete_subchapter()
+                        return True
+        return super().eventFilter(watched, event)
 
     def _toggle_reference_window(self) -> None:
         """Separa el panel o lo devuelve a la ventana principal."""
@@ -2850,13 +2896,22 @@ class BudgetMainWindow(QMainWindow):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
-            del self.budget_items[self.selected_budget_index]
-            self.selected_budget_index = None
+            self._delete_selected_item()
+            return
         else:
             QMessageBox.information(self, "Sin selección", "Selecciona una partida o capítulo.")
             return
         self.refresh_budget_tree()
         self._show_item_details(None)
+        self._mark_dirty()
+
+    def _delete_selected_item(self) -> None:
+        """Elimina la partida seleccionada y permite deshacer el cambio."""
+        if self.selected_budget_index is None:
+            return
+        del self.budget_items[self.selected_budget_index]
+        self._clear_budget_selection()
+        self.refresh_budget_tree()
         self._mark_dirty()
 
     def duplicate_selection(self) -> None:

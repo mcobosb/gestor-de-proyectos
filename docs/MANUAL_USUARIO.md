@@ -527,6 +527,10 @@ existente no cambia sus textos.
    a sus partidas dentro del capítulo seleccionado.
 4. Las flechas **↑** y **↓** cambian el orden y permiten pasar una partida
    entre capítulos, subcapítulos y la zona situada fuera de los capítulos.
+   Con el foco en el árbol del presupuesto, estas mismas teclas mueven la
+   partida seleccionada. **Supr** elimina una partida sin confirmación y
+   permite deshacer; para capítulos y subcapítulos pide confirmación.
+   Con el foco en el árbol de referencia, **←** incorpora la partida seleccionada.
 5. Selecciona una partida para consultar sus mediciones, descripción y recursos.
 6. Selecciona un capítulo y usa **✎** para cambiar su nombre; selecciona una
    partida y usa el mismo botón para editar sus datos.

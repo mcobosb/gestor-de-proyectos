@@ -4099,6 +4099,171 @@ class BudgetQtWindowTests(unittest.TestCase):
                 window.move_selection(1)
             self.assertEqual(window.budget_items[0].chapter, "02#")
 
+    def test_reference_left_key_copies_only_selected_work_items(self) -> None:
+        """La flecha izquierda copia partidas, pero deja navegar por los capítulos."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            self.addCleanup(setattr, window, "is_dirty", False)
+            path = Path(directory) / "base.bc3"
+            path.touch()
+            base = Bc3Dataset(path)
+            base.root_codes = ["ORIGEN#"]
+            base.concepts = {
+                "ORIGEN#": Concept("ORIGEN#", summary="Origen"),
+                "P1": Concept("P1", "ud", "Partida", 12, children=[("AUX", 1)]),
+                "AUX": Concept("AUX", "ud", "Auxiliar", 3),
+            }
+            base.chapter_children = {"ORIGEN#": ["P1"]}
+            window.reference_bases = [base]
+            window.chapter_order = ["01#"]
+            window.refresh_reference_tree()
+            window.refresh_budget_tree()
+            window.show()
+            tree = window.reference_tree
+            chapter = tree.topLevelItem(0)
+            chapter.setExpanded(True)
+            window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0))
+            tree.setCurrentItem(chapter.child(0))
+            tree.setFocus()
+            QTest.keyClick(tree, Qt.Key.Key_Left)
+            self.assertEqual([(item.code, item.chapter) for item in window.budget_items], [("P1", "01#")])
+
+            window.reference_detach_button.click()
+            tree.setFocus()
+            QTest.keyClick(tree, Qt.Key.Key_Left)
+            self.assertEqual(len(window.budget_items), 2)
+            tree.setCurrentItem(chapter)
+            chapter.setExpanded(True)
+            QTest.keyClick(tree, Qt.Key.Key_Left)
+            self.assertFalse(chapter.isExpanded())
+            self.assertEqual(len(window.budget_items), 2)
+
+            window.reference_level_button.click()
+            window._reference_item_double_clicked(tree.topLevelItem(0), 0)
+            window._reference_item_double_clicked(tree.topLevelItem(0), 0)
+            tree.setCurrentItem(tree.topLevelItem(0))
+            self.assertEqual(tree.currentItem().text(0), "AUX · Auxiliar")
+            QTest.keyClick(tree, Qt.Key.Key_Left)
+            self.assertEqual(len(window.budget_items), 2)
+            window._set_certification_read_only(True)
+            QTest.keyClick(tree, Qt.Key.Key_Left)
+            self.assertEqual(len(window.budget_items), 2)
+
+    def test_budget_keyboard_moves_and_deletes_selected_rows(self) -> None:
+        """Mueve partidas con flechas y confirma la eliminación de capítulos."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            self.addCleanup(setattr, window, "is_dirty", False)
+            window.chapter_order = ["01#", "02#"]
+            window.subchapters = {"01#": ["S1#", "S2#"]}
+            window.budget_items = [ProjectItem("P1", "01#", "ud", "Partida", 1, 10, subchapter="S1#")]
+            window.refresh_budget_tree()
+            window._reset_history()
+            window.show()
+            tree = window.budget_tree
+            window._select_budget_item(0)
+            tree.setFocus()
+            QTest.keyClick(tree, Qt.Key.Key_Down, Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClick(tree, Qt.Key.Key_Delete, Qt.KeyboardModifier.ControlModifier)
+            self.assertEqual(window.budget_items[0].subchapter, "S1#")
+            window._select_budget_item(0)
+            QTest.keyClick(tree, Qt.Key.Key_Down)
+            self.assertEqual(window.budget_items[0].subchapter, "S2#")
+            QTest.keyClick(tree, Qt.Key.Key_Up)
+            self.assertEqual(window.budget_items[0].subchapter, "S1#")
+            with patch.object(QMessageBox, "question") as confirm:
+                QTest.keyClick(tree, Qt.Key.Key_Delete)
+                confirm.assert_not_called()
+            self.assertEqual(window.budget_items, [])
+            window.undo_last_action()
+            self.assertEqual([item.code for item in window.budget_items], ["P1"])
+            window._select_budget_item(0)
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as confirm:
+                window.delete_selection()
+                confirm.assert_called_once()
+            self.assertEqual([item.code for item in window.budget_items], ["P1"])
+
+            chapter = tree.topLevelItem(0)
+            tree.setCurrentItem(chapter.child(0))
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as confirm:
+                QTest.keyClick(tree, Qt.Key.Key_Delete)
+                confirm.assert_called_once()
+            self.assertEqual(window.subchapters["01#"], ["S1#", "S2#"])
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                QTest.keyClick(tree, Qt.Key.Key_Delete)
+            self.assertEqual(window.subchapters["01#"], ["S2#"])
+            self.assertEqual(window.budget_items, [])
+
+            tree.setCurrentItem(tree.topLevelItem(0))
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as confirm:
+                QTest.keyClick(tree, Qt.Key.Key_Delete)
+                confirm.assert_called_once()
+            self.assertEqual(window.chapter_order, ["01#", "02#"])
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                QTest.keyClick(tree, Qt.Key.Key_Delete)
+            self.assertEqual(window.chapter_order, ["02#"])
+
+    def test_budget_keyboard_does_not_interfere_with_text_editing_or_read_only(self) -> None:
+        """Las teclas siguen editando texto y no alteran certificaciones."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            self.addCleanup(setattr, window, "is_dirty", False)
+            window.chapter_order = ["01#", "02#"]
+            window.budget_items = [ProjectItem("P1", "01#", "ud", "Partida", 1, 10)]
+            window.refresh_budget_tree()
+            window.show()
+            self.application.processEvents()
+            row = window.budget_tree.topLevelItem(0).child(0)
+            row.setFlags(row.flags() | Qt.ItemFlag.ItemIsEditable)
+            window.budget_tree.setCurrentItem(row)
+            window.budget_tree.editItem(row, 2)
+            self.application.processEvents()
+            editor = self.application.focusWidget()
+            self.assertIsInstance(editor, QLineEdit)
+            editor.setCursorPosition(0)
+            QTest.keyClick(editor, Qt.Key.Key_Delete)
+            QTest.keyClick(editor, Qt.Key.Key_Down)
+            self.assertEqual(editor.text(), "artida")
+            self.assertEqual(window.budget_items[0].chapter, "01#")
+            QTest.keyClick(editor, Qt.Key.Key_Escape)
+            window.budget_search.setText("Partida")
+            window.budget_search.setCursorPosition(1)
+            QTest.keyClick(window.budget_search, Qt.Key.Key_Delete)
+            self.assertEqual(window.budget_search.text(), "Prtida")
+            self.assertEqual(len(window.budget_items), 1)
+            window.budget_search.clear()
+            window.budget_items[0].decomposition = [("MAT", 1)]
+            window.budget_items[0].component_concepts = {
+                "MAT": Concept("MAT", "ud", "Material", 5, "3"),
+            }
+            window.refresh_budget_tree()
+            resource = window.budget_tree.topLevelItem(0).child(0).child(0)
+            window.budget_tree.setCurrentItem(resource)
+            with patch.object(window, "move_selection") as move, patch.object(
+                QMessageBox, "question"
+            ) as confirm:
+                QTest.keyClick(window.budget_tree, Qt.Key.Key_Delete)
+                QTest.keyClick(window.budget_tree, Qt.Key.Key_Down)
+                move.assert_not_called()
+                confirm.assert_not_called()
+            self.assertEqual(len(window.budget_items), 1)
+            window._select_budget_item(0)
+            window._set_certification_read_only(True)
+            with patch.object(QMessageBox, "question") as confirm:
+                QTest.keyClick(window.budget_tree, Qt.Key.Key_Delete)
+                QTest.keyClick(window.budget_tree, Qt.Key.Key_Down)
+                confirm.assert_not_called()
+            self.assertEqual((window.budget_items[0].code, window.budget_items[0].chapter), ("P1", "01#"))
+
     def test_reference_empty_subchapters_are_highlighted_in_both_views(self) -> None:
         """Distingue ramas vacías de partidas descendientes y tolera ciclos."""
         with tempfile.TemporaryDirectory() as directory, patch(
