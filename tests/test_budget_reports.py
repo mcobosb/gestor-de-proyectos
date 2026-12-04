@@ -30,6 +30,36 @@ class ReportApp(SimpleNamespace):
 
 
 class ReportCalculationsTests(unittest.TestCase):
+    def test_unassigned_items_are_included_in_budget_reports(self):
+        """Incluye partidas sin capítulo en los listados y en los totales."""
+        from bc3_gui import ProjectItem
+        from pypdf import PdfReader
+
+        app = ReportApp(
+            budget_items=[
+                ProjectItem("P1", "01#", "ud", "Partida de capítulo", 1, 10),
+                ProjectItem("P2", "", "ud", "Partida sin capítulo", 2, 5),
+            ],
+            chapter_order=["01#"], chapter_titles={"01#": "Capítulo"},
+            project_title="Proyecto", budget_dataset=None, reference_bases=[],
+            report_settings=ReportSettings(),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for report in ("Presupuesto resumen", "Presupuesto mediciones"):
+                for writer, extension in ((write_pdf, "pdf"), (write_report_odt, "odt")):
+                    with self.subTest(report=report, extension=extension):
+                        target = Path(directory) / f"informe.{extension}"
+                        writer(app, report, target)
+                        if extension == "pdf":
+                            text = " ".join(page.extract_text() or "" for page in PdfReader(target).pages)
+                        else:
+                            with ZipFile(target) as archive:
+                                text = " ".join(ElementTree.fromstring(archive.read("content.xml")).itertext())
+                        self.assertIn("Sin capítulo", text)
+                        if report == "Presupuesto mediciones":
+                            self.assertIn("Partida sin capítulo", text)
+                            self.assertIn("TOTAL Sin capítulo", text)
+
     def test_economic_reports_have_no_table_captions_and_measurements_follow_descriptions(self):
         """Mantiene los listados económicos sin rótulos, incluso al insertarlos en un anejo."""
         from bc3_gui import Concept, MeasurementLine, ProjectItem

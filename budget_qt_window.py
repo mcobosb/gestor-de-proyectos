@@ -1875,6 +1875,9 @@ class BudgetMainWindow(QMainWindow):
         else:
             item = self._build_item_from_reference(base, code)
             if item is not None:
+                selected = self.budget_tree.selectedItems()
+                location = self._budget_row_location(selected[0]) if selected else None
+                item.chapter, item.subchapter = location or ("", "")
                 self._insert_item(item)
                 self._mark_dirty()
                 self._set_status(f"Añadida la partida {item.code}.")
@@ -2187,7 +2190,7 @@ class BudgetMainWindow(QMainWindow):
                 subchapter_items[chapter][subchapter] = subbranch
         for index, item in enumerate(self.budget_items):
             self._ensure_chapter(item.chapter)
-            if item.chapter not in chapter_items:
+            if item.chapter and item.chapter not in chapter_items:
                 branch = QTreeWidgetItem((
                     format_chapter_code(item.chapter), CONCEPT_TYPES["chapter"],
                     self._chapter_title(item.chapter), "", "",
@@ -2213,7 +2216,10 @@ class BudgetMainWindow(QMainWindow):
             matches = not term or term in own_text or bool(resource_matches)
             if not matches:
                 continue
-            parent = chapter_items[item.chapter]
+            parent = (
+                chapter_items[item.chapter] if item.chapter
+                else self.budget_tree.invisibleRootItem()
+            )
             if item.subchapter:
                 subbranch = subchapter_items[item.chapter].get(item.subchapter)
                 if subbranch is None:
@@ -2349,9 +2355,11 @@ class BudgetMainWindow(QMainWindow):
 
     def on_budget_selection(self) -> None:
         """Sincroniza la selección con los paneles de detalle."""
-        item = self.budget_tree.currentItem()
-        if item is None:
+        selected = self.budget_tree.selectedItems()
+        if not selected:
+            self._clear_budget_selection()
             return
+        item = selected[0]
         kind = item.data(0, ROW_KIND)
         data = item.data(0, ROW_DATA)
         if kind == "chapter":
@@ -2482,7 +2490,8 @@ class BudgetMainWindow(QMainWindow):
 
     def add_manual_item(self) -> None:
         """Abre el formulario para una partida manual."""
-        row = self.budget_tree.currentItem()
+        selected = self.budget_tree.selectedItems()
+        row = selected[0] if selected else None
         if row is not None and self._budget_row_location(row) is not None:
             self._context_add_item()
         else:
@@ -2566,8 +2575,10 @@ class BudgetMainWindow(QMainWindow):
         if editor.exec() != QDialog.DialogCode.Accepted:
             return
         values = editor.values()
-        if not values["chapter"] or not values["code"] or not values["summary"]:
-            QMessageBox.warning(self, "Datos requeridos", "Indica capítulo, código y resumen.")
+        if not values["code"] or not values["summary"] or (
+            values["subchapter"] and not values["chapter"]
+        ):
+            QMessageBox.warning(self, "Datos requeridos", "Indica código y resumen; un subcapítulo requiere capítulo.")
             return
         item = ProjectItem(
             code=str(values["code"]),
@@ -2691,12 +2702,21 @@ class BudgetMainWindow(QMainWindow):
         self._ensure_chapter(item.chapter)
         if position is None:
             positions = [index for index, current in enumerate(self.budget_items) if current.chapter == item.chapter]
-            position = positions[-1] + 1 if positions else len(self.budget_items)
+            if positions:
+                position = positions[-1] + 1
+            else:
+                order = {chapter: index for index, chapter in enumerate(self.chapter_order)}
+                rank = order.get(item.chapter, len(order))
+                position = next(
+                    (index for index, current in enumerate(self.budget_items)
+                     if order.get(current.chapter, len(order)) > rank),
+                    len(self.budget_items),
+                )
         self.budget_items.insert(position, item)
         self.selected_budget_index = position
         self.selected_chapter = None
         if self._budget_level_mode and not self.budget_resource_filter:
-            self._budget_level_path = [("chapter", item.chapter)]
+            self._budget_level_path = [("chapter", item.chapter)] if item.chapter else []
             if item.subchapter:
                 self._budget_level_path.append(("subchapter", item.subchapter))
         self.refresh_budget_tree()
@@ -2736,8 +2756,10 @@ class BudgetMainWindow(QMainWindow):
         if editor.exec() != QDialog.DialogCode.Accepted:
             return
         values = editor.values()
-        if not values["chapter"] or not values["code"] or not values["summary"]:
-            QMessageBox.warning(self, "Datos requeridos", "Indica capítulo, código y resumen.")
+        if not values["code"] or not values["summary"] or (
+            values["subchapter"] and not values["chapter"]
+        ):
+            QMessageBox.warning(self, "Datos requeridos", "Indica código y resumen; un subcapítulo requiere capítulo.")
             return
         item.chapter = str(values["chapter"])
         self._ensure_chapter(item.chapter)
@@ -2751,7 +2773,7 @@ class BudgetMainWindow(QMainWindow):
         if item.measurement_lines:
             item.recalculate_measurement()
         if self._budget_level_mode and (item.chapter, item.subchapter) != old_location:
-            self._budget_level_path = [("chapter", item.chapter)]
+            self._budget_level_path = [("chapter", item.chapter)] if item.chapter else []
             if item.subchapter:
                 self._budget_level_path.append(("subchapter", item.subchapter))
         self.refresh_budget_tree()
@@ -2862,37 +2884,88 @@ class BudgetMainWindow(QMainWindow):
         )
 
     def move_selection(self, direction: int) -> None:
-        """Sube o baja la partida o capítulo seleccionado."""
+        """Mueve la selección, incluso entre capítulos y fuera de ellos."""
+        if direction not in {-1, 1} or self.certification_read_only:
+            return
         if self.selected_chapter is not None:
             index = self.chapter_order.index(self.selected_chapter)
             target = index + direction
-            if 0 <= target < len(self.chapter_order):
-                self.chapter_order[index], self.chapter_order[target] = (
-                    self.chapter_order[target], self.chapter_order[index],
-                )
-                self.budget_items = [
-                    item
-                    for chapter in self.chapter_order
-                    for item in self.budget_items
-                    if item.chapter == chapter
-                ]
+            if not 0 <= target < len(self.chapter_order):
+                return
+            self.chapter_order[index], self.chapter_order[target] = (
+                self.chapter_order[target], self.chapter_order[index],
+            )
+            self.budget_items = [
+                item
+                for chapter in (*self.chapter_order, "")
+                for item in self.budget_items
+                if item.chapter == chapter
+            ]
         elif self.selected_budget_index is not None:
             index = self.selected_budget_index
-            chapter = self.budget_items[index].chapter
-            indices = [i for i, item in enumerate(self.budget_items) if item.chapter == chapter]
-            position = indices.index(index)
-            target_position = position + direction
-            if 0 <= target_position < len(indices):
-                target = indices[target_position]
+            item = self.budget_items[index]
+            groups: list[tuple[str, str]] = []
+            for chapter in self.chapter_order:
+                subchapters = list(dict.fromkeys([
+                    *self.subchapters.get(chapter, []),
+                    *(entry.subchapter for entry in self.budget_items
+                      if entry.chapter == chapter and entry.subchapter),
+                ]))
+                groups.extend((chapter, subchapter) for subchapter in subchapters)
+                groups.append((chapter, ""))
+            groups.append(("", ""))
+            location = (item.chapter, item.subchapter)
+            indices = [
+                i for i, entry in enumerate(self.budget_items)
+                if (entry.chapter, entry.subchapter) == location
+            ]
+            position = indices.index(index) + direction
+            if 0 <= position < len(indices):
+                target = indices[position]
                 self.budget_items[index], self.budget_items[target] = (
                     self.budget_items[target], self.budget_items[index]
                 )
                 self.selected_budget_index = target
             else:
-                return
+                group_index = groups.index(location) + direction
+                if not 0 <= group_index < len(groups) or not self._acquire_item_lock(item):
+                    return
+                try:
+                    if item.subchapter:
+                        entries = self.subchapters.setdefault(item.chapter, [])
+                        if item.subchapter not in entries:
+                            entries.append(item.subchapter)
+                    item.chapter, item.subchapter = groups[group_index]
+                    self.budget_items.pop(index)
+                    ranks = {group: rank for rank, group in enumerate(groups)}
+                    self.budget_items.sort(key=lambda entry: ranks[(entry.chapter, entry.subchapter)])
+                    target_indices = [
+                        i for i, entry in enumerate(self.budget_items)
+                        if (entry.chapter, entry.subchapter) == groups[group_index]
+                    ]
+                    if target_indices:
+                        target = target_indices[0] if direction > 0 else target_indices[-1] + 1
+                    else:
+                        target = next(
+                            (i for i, entry in enumerate(self.budget_items)
+                             if ranks[(entry.chapter, entry.subchapter)] > group_index),
+                            len(self.budget_items),
+                        )
+                    self.budget_items.insert(target, item)
+                    self.selected_budget_index = target
+                    if self._budget_level_mode and not self.budget_resource_filter:
+                        self._budget_level_path = (
+                            [("chapter", item.chapter)] if item.chapter else []
+                        )
+                        if item.subchapter:
+                            self._budget_level_path.append(("subchapter", item.subchapter))
+                finally:
+                    self._release_item_lock(item.storage_id)
         else:
             return
         self.refresh_budget_tree()
+        if self.selected_budget_index is not None:
+            self._select_budget_item(self.selected_budget_index)
         self._mark_dirty()
 
     def toggle_budget_expansion(self) -> None:

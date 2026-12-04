@@ -1013,7 +1013,7 @@ def append_report_odt(app, report: str, document, *, embedded: bool = False) -> 
 
     def chapter(code, *, new_page=False):
         """Añade el título del capítulo y su nombre visible."""
-        label = f"{format_chapter_code(code)} — {app._chapter_title(code)}"
+        label = " — ".join(filter(None, (format_chapter_code(code), app._chapter_title(code))))
         if report == "Cuadro de precios 1 y 2 por capítulos":
             label = f"{document.page_titles[document.current_page]} · {label}"
         document.chapter(
@@ -1276,7 +1276,7 @@ def append_report_odt(app, report: str, document, *, embedded: bool = False) -> 
                     document.space(3 * 72 / 25.4)
                 if report == "Presupuesto mediciones":
                     total(
-                        f"TOTAL {format_chapter_code(code)}",
+                        f"TOTAL {format_chapter_code(code) or app._chapter_title(code)}",
                         sum((money(item.import_total) for item in items), money(0)),
                     )
         if report == "Presupuesto mediciones":

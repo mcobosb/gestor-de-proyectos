@@ -90,6 +90,35 @@ class CollaborativeStorageTests(unittest.TestCase):
                 window.is_dirty = False
                 window.close()
 
+    def test_unassigned_items_move_between_manifest_and_chapters(self) -> None:
+        """Persiste movimientos entre una carpeta de capítulo y la raíz."""
+        with tempfile.TemporaryDirectory() as directory:
+            window = self.make_window()
+            try:
+                free = ProjectItem("LIBRE", "", "ud", "Sin capítulo", 1, 5)
+                window.budget_items.append(free)
+                store = CollaborativeProjectStore.create_from_payload(
+                    Path(directory) / "obra", window, ReportSettings()
+                )
+                manifest = json.loads(store.manifest_path.read_text(encoding="utf-8"))
+                self.assertEqual(manifest["chapters"][-1]["code"], "")
+                root_group = json.loads(
+                    store.chapter_path(manifest["chapters"][-1]["id"]).read_text(encoding="utf-8")
+                )
+                self.assertEqual(root_group["item_ids"], [free.storage_id])
+                self.assertEqual([(item.code, item.chapter) for item in store.load().items],
+                                 [("P1", "01#"), ("P2", "01#"), ("LIBRE", "")])
+                self.assertEqual(store.load().chapter_order, ["01#"])
+                free.chapter = "01#"
+                store.save(window)
+                self.assertEqual(store.load().items[-1].chapter, "01#")
+                free.chapter = ""
+                store.save(window)
+                self.assertEqual(store.load().items[-1].chapter, "")
+            finally:
+                window.is_dirty = False
+                window.close()
+
     def test_external_item_change_blocks_stale_save(self) -> None:
         """Un colaborador no sobrescribe una partida cambiada desde su lectura."""
         with tempfile.TemporaryDirectory() as directory:

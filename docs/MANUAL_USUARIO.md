@@ -490,6 +490,9 @@ doble clic en una partida la añade al presupuesto. En la vista por niveles,
 el doble clic abre el siguiente nivel y la flecha de regreso vuelve al anterior.
 Usa **Añadir referencia** para copiar una partida o un capítulo seleccionado.
 Los anchos de todas las columnas de referencias se pueden ajustar manualmente.
+Una partida se incorpora al capítulo o subcapítulo seleccionado en el
+presupuesto; si hay una partida seleccionada, se incorpora en su misma
+ubicación. Sin selección se añade al final, fuera de los capítulos.
 Los subcapítulos sin unidades de obra, tampoco en sus niveles descendientes,
 aparecen con fondo rojo pastel.
 Pulsa el icono **Separar base de referencia** en la cabecera para trabajar con
@@ -522,7 +525,8 @@ existente no cambia sus textos.
    una partida junto a ella, añadir un capítulo después del actual o eliminar
    la selección tras confirmar. En un subcapítulo, la eliminación afecta solo
    a sus partidas dentro del capítulo seleccionado.
-4. Las flechas **↑** y **↓** cambian el orden.
+4. Las flechas **↑** y **↓** cambian el orden y permiten pasar una partida
+   entre capítulos, subcapítulos y la zona situada fuera de los capítulos.
 5. Selecciona una partida para consultar sus mediciones, descripción y recursos.
 6. Selecciona un capítulo y usa **✎** para cambiar su nombre; selecciona una
    partida y usa el mismo botón para editar sus datos.

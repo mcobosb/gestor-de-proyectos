@@ -3947,6 +3947,158 @@ class BudgetQtWindowTests(unittest.TestCase):
             self.assertEqual([item.code for item in window.budget_items], ["P1"])
             self.assertIn("Partida uno", window.reference_details.toPlainText())
 
+    def test_reference_item_uses_selected_budget_location_or_unassigned(self) -> None:
+        """Copia en el ámbito seleccionado o al final sin crear un capítulo ficticio."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            self.addCleanup(setattr, window, "is_dirty", False)
+            path = Path(directory) / "base.bc3"
+            path.touch()
+            base = Bc3Dataset(path)
+            base.root_codes = ["ORIGEN#"]
+            base.concepts = {
+                "ORIGEN#": Concept("ORIGEN#", summary="Origen"),
+                "P1": Concept("P1", "ud", "Partida", 12),
+            }
+            base.chapter_children = {"ORIGEN#": ["P1"]}
+            window.reference_bases = [base]
+            window.chapter_order = ["01#", "02#"]
+            window.subchapters = {"01#": ["SUB#"]}
+            window.refresh_reference_tree()
+            window.refresh_budget_tree()
+            window.reference_tree.topLevelItem(0).setExpanded(True)
+            window.reference_tree.setCurrentItem(window.reference_tree.topLevelItem(0).child(0))
+
+            window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(1))
+            window.add_selected_reference()
+            self.assertEqual((window.budget_items[-1].chapter, window.budget_items[-1].subchapter), ("02#", ""))
+            window.add_selected_reference()
+            self.assertEqual((window.budget_items[-1].chapter, window.budget_items[-1].subchapter), ("02#", ""))
+
+            window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0).child(0))
+            window.add_selected_reference()
+            self.assertEqual(
+                [(item.chapter, item.subchapter) for item in window.budget_items],
+                [("01#", "SUB#"), ("02#", ""), ("02#", "")],
+            )
+            window.budget_tree.clearSelection()
+            self.assertIsNone(window.selected_budget_index)
+            self.assertIsNone(window.selected_chapter)
+            window.add_selected_reference()
+            self.assertEqual(window.budget_items[-1].chapter, "")
+            self.assertEqual(window.chapter_order, ["01#", "02#"])
+            self.assertEqual(window.budget_tree.topLevelItemCount(), 3)
+            self.assertEqual(window.budget_tree.topLevelItem(2).text(0), "P1")
+            self.assertEqual(window.budget_tree.topLevelItem(2).data(0, Qt.ItemDataRole.UserRole), "item")
+
+    def test_move_budget_item_between_chapters_and_unassigned(self) -> None:
+        """Cruza capítulos vacíos, conserva la selección y no pierde partidas libres."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            self.addCleanup(setattr, window, "is_dirty", False)
+            window.chapter_order = ["01#", "02#"]
+            window.budget_items = [
+                ProjectItem("P1", "01#", "ud", "Primera", 1, 10),
+                ProjectItem("P2", "01#", "ud", "Segunda", 1, 10),
+                ProjectItem("P3", "", "ud", "Libre", 1, 10),
+            ]
+            window.refresh_budget_tree()
+            window._reset_history()
+            window._select_budget_item(0)
+            window.move_selection(1)
+            self.assertEqual([item.code for item in window.budget_items], ["P2", "P1", "P3"])
+            window.move_selection(1)
+            self.assertEqual((window.budget_items[1].code, window.budget_items[1].chapter), ("P1", "02#"))
+            window.move_selection(1)
+            self.assertEqual([(item.code, item.chapter) for item in window.budget_items],
+                             [("P2", "01#"), ("P1", ""), ("P3", "")])
+            self.assertEqual(window.budget_tree.currentItem().text(0), "P1")
+            window.move_selection(-1)
+            self.assertEqual(window.budget_items[1].chapter, "02#")
+            window.move_selection(-1)
+            self.assertEqual([(item.code, item.chapter) for item in window.budget_items],
+                             [("P2", "01#"), ("P1", "01#"), ("P3", "")])
+            window.budget_tree.setCurrentItem(window.budget_tree.topLevelItem(0))
+            window.move_selection(1)
+            self.assertEqual(window.chapter_order, ["02#", "01#"])
+            self.assertIn("P3", [item.code for item in window.budget_items])
+            window.undo_last_action()
+            self.assertEqual(window.chapter_order, ["01#", "02#"])
+            self.assertEqual(window.budget_items[-1].chapter, "")
+
+    def test_unassigned_item_survives_json_and_collaborative_storage(self) -> None:
+        """Conserva las partidas libres sin incorporarlas al capítulo de origen."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            self.addCleanup(setattr, window, "is_dirty", False)
+            source = Bc3Dataset(ROOT / "tests" / "test.bc3")
+            original = source.to_project_items()[0]
+            original.chapter = ""
+            original.subchapter = ""
+            window.budget_dataset = source
+            window.source_budget_path = source.path
+            window.budget_items = [original]
+            window.chapter_order = []
+            path = Path(directory) / "proyecto.json"
+            self.assertTrue(window._write_project_file(path))
+            loaded = read_project(path, ReportSettings())
+            self.assertEqual([(item.code, item.chapter) for item in loaded.items], [(original.code, "")])
+            self.assertEqual(loaded.chapter_order, [])
+
+            store = CollaborativeProjectStore.create_from_payload(
+                Path(directory) / "colaborativo", window, ReportSettings()
+            )
+            loaded = store.load()
+            self.assertEqual([(item.code, item.chapter) for item in loaded.items], [(original.code, "")])
+            self.assertEqual(loaded.chapter_order, [])
+            original.chapter = "CAMBIO#"
+            window.chapter_order = ["CAMBIO#"]
+            self.assertTrue(window._write_project_file(path))
+            loaded = read_project(path, ReportSettings())
+            self.assertEqual(loaded.items[0].chapter, "CAMBIO#")
+            legacy = json.loads(path.read_text(encoding="utf-8"))
+            legacy["items"][0].pop("subchapter")
+            path.write_text(json.dumps(legacy), encoding="utf-8")
+            loaded = read_project(path, ReportSettings())
+            self.assertEqual(loaded.items[0].chapter, source.to_project_items()[0].chapter)
+
+    def test_move_item_through_subchapters_in_level_view(self) -> None:
+        """Las flechas pasan por ámbitos vacíos y mantienen la fila seleccionada."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            self.addCleanup(setattr, window, "is_dirty", False)
+            window.chapter_order = ["01#", "02#"]
+            window.subchapters = {"01#": ["S1#", "S2#"]}
+            window.budget_items = [ProjectItem("P", "01#", "ud", "Partida", 1, 10, subchapter="S1#")]
+            window.refresh_budget_tree()
+            window.budget_level_button.click()
+            window._budget_level_path = [("chapter", "01#"), ("subchapter", "S1#")]
+            window.refresh_budget_tree()
+            window._select_budget_item(0)
+            down = next(action for action in window._budget_toolbar.actions() if action.text() == "Bajar")
+            for expected in (("01#", "S2#"), ("01#", ""), ("02#", ""), ("", "")):
+                down.trigger()
+                self.assertEqual((window.budget_items[0].chapter, window.budget_items[0].subchapter), expected)
+                self.assertEqual(window.budget_tree.currentItem().text(0), "P")
+            window.move_selection(-1)
+            self.assertEqual(window.budget_items[0].chapter, "02#")
+            self.assertEqual(window.subchapters["01#"], ["S1#", "S2#"])
+            with patch.object(window, "_acquire_item_lock", return_value=False):
+                window.move_selection(1)
+            self.assertEqual(window.budget_items[0].chapter, "02#")
+
     def test_reference_empty_subchapters_are_highlighted_in_both_views(self) -> None:
         """Distingue ramas vacías de partidas descendientes y tolera ciclos."""
         with tempfile.TemporaryDirectory() as directory, patch(

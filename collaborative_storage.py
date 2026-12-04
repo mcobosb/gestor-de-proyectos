@@ -399,8 +399,9 @@ class CollaborativeProjectStore:
             if data.get("id") != chapter_id or not isinstance(data.get("item_ids"), list):
                 raise ValueError(f"Capítulo inválido: {path.name}")
             code = str(data["code"])
-            chapter_order.append(code)
-            chapter_titles[code] = str(data.get("title", ""))
+            if code:
+                chapter_order.append(code)
+                chapter_titles[code] = str(data.get("title", ""))
             chapter_ids[code] = chapter_id
             entries = data.get("subchapters", [])
             if not isinstance(entries, list) or any(
@@ -411,7 +412,10 @@ class CollaborativeProjectStore:
                 for entry in entries
             ):
                 raise ValueError(f"Subcapítulos inválidos en {path.name}")
-            subchapters[code] = [entry["code"] for entry in entries]
+            if code:
+                subchapters[code] = [entry["code"] for entry in entries]
+            elif entries:
+                raise ValueError(f"Las partidas sin capítulo no pueden tener subcapítulos: {path.name}")
             for entry in entries:
                 chapter_titles[entry["code"]] = entry["title"]
             subchapter_titles = data.get("subchapter_titles", {})
@@ -420,6 +424,8 @@ class CollaborativeProjectStore:
                 for key, value in subchapter_titles.items()
             ):
                 raise ValueError(f"Títulos de subcapítulos inválidos en {path.name}")
+            if not code and subchapter_titles:
+                raise ValueError(f"Las partidas sin capítulo no pueden tener subcapítulos: {path.name}")
             chapter_titles.update(subchapter_titles)
             for item_id in data["item_ids"]:
                 if not isinstance(item_id, str):
@@ -427,7 +433,9 @@ class CollaborativeProjectStore:
                 item_path = self.item_path(item_id)
                 item_data = self.read_payload(item_path)
                 used_files.add(item_path)
-                if item_data.get("storage_id") != item_id:
+                if item_data.get("storage_id") != item_id or (
+                    not code and (item_data.get("chapter") != "" or item_data.get("subchapter"))
+                ):
                     raise ValueError(f"Partida inválida: {item_path.name}")
                 items_by_id[item_id] = item_data
         payload = dict(manifest)
@@ -475,14 +483,18 @@ class CollaborativeProjectStore:
         self.last_merges = 0
         payload = state._project_payload()
         chapter_ids = dict(getattr(state, "chapter_ids", {}))
-        for chapter in payload["chapters"]["order"]:
+        chapter_codes = list(payload["chapters"]["order"])
+        if any(not item["chapter"] for item in payload["items"]) and "" not in chapter_codes:
+            # El grupo sin código conserva las partidas para lectores del formato anterior.
+            chapter_codes.append("")
+        for chapter in chapter_codes:
             chapter_ids.setdefault(chapter, uuid4().hex)
         files: dict[Path, dict] = {}
         item_files = {
             item["storage_id"] for item in payload.get("items", [])
         }
         chapter_file_ids = set()
-        for chapter_position, code in enumerate(payload["chapters"]["order"]):
+        for chapter_position, code in enumerate(chapter_codes):
             chapter_id = chapter_ids[code]
             chapter_file_ids.add(chapter_id)
             members = [
@@ -493,7 +505,7 @@ class CollaborativeProjectStore:
             files[self.chapter_path(chapter_id)] = {
                 "id": chapter_id,
                 "code": code,
-                "title": payload["chapters"]["titles"].get(code, code),
+                "title": payload["chapters"]["titles"].get(code, code or "Sin capítulo"),
                 "position": chapter_position,
                 "item_ids": members,
                 "subchapters": [
@@ -520,7 +532,7 @@ class CollaborativeProjectStore:
             "report_settings": payload["report_settings"],
             "chapters": [
                 {"id": chapter_ids[code], "code": code}
-                for code in payload["chapters"]["order"]
+                for code in chapter_codes
             ],
         }
         files[self.manifest_path] = root_payload

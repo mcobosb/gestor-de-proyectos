@@ -429,7 +429,7 @@ def build_pdf_report(
             blue_header=embedded and report == "Descompuestos",
         )
         if not embedded:
-            label = f"{format_chapter_code(code)} — {app._chapter_title(code)}"
+            label = " — ".join(filter(None, (format_chapter_code(code), app._chapter_title(code))))
             if report == "Cuadro de precios 1 y 2 por capítulos":
                 label = f"CUADRO DE PRECIOS {section} · {label}"
             block._contents_heading = (1, label)
@@ -626,7 +626,7 @@ def build_pdf_report(
                                 [CONTENT_WIDTH - 100, 50, 50]))
                     story.append(Spacer(1, 3 * mm))
                 if report == "Presupuesto mediciones":
-                    total(f"TOTAL {format_chapter_code(code)}",
+                    total(f"TOTAL {format_chapter_code(code) or app._chapter_title(code)}",
                           sum((money(i.import_total) for i in items), Decimal(0)))
             if report == "Presupuesto mediciones":
                 total("TOTAL EJECUCIÓN MATERIAL", pem)

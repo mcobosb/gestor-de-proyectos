@@ -49,6 +49,10 @@ class ProjectDocument:
 
 def item_from_data(data: dict) -> ProjectItem:
     """Reconstruye una partida desde su representación JSON."""
+    chapter = str(data["chapter"])
+    subchapter = str(data.get("subchapter", ""))
+    if not chapter and subchapter:
+        raise ValueError("Una partida sin capítulo no puede tener subcapítulo.")
     round_import_total = data.get("round_import_total", False)
     if not isinstance(round_import_total, bool):
         raise ValueError("El redondeo del importe de la partida debe ser booleano.")
@@ -93,10 +97,10 @@ def item_from_data(data: dict) -> ProjectItem:
     return ProjectItem(
         storage_id=storage_id,
         code=str(data["code"]),
-        chapter=str(data["chapter"]),
+        chapter=chapter,
         unit=str(data.get("unit", "")),
         summary=str(data.get("summary", "")),
-        subchapter=str(data.get("subchapter", "")),
+        subchapter=subchapter,
         measurement=float(data.get("measurement", 0.0)),
         unit_price=float(data.get("unit_price", 0.0)),
         round_import_total=round_import_total,
@@ -305,8 +309,8 @@ def decode_project_payload(
             item.code: (item.chapter, item.subchapter)
             for item in budget_dataset.to_project_items()
         }
-        for item in items:
-            if item.subchapter:
+        for item, entry in zip(items, payload["items"]):
+            if "subchapter" in entry or not item.chapter:
                 continue
             origin = hierarchy.get(item.code)
             if origin is not None:
@@ -318,9 +322,9 @@ def decode_project_payload(
         raise ValueError("Hay partidas con UUID repetidos en el proyecto.")
     chapters = payload.get("chapters", {})
     order = chapters.get("order", []) if isinstance(chapters, dict) else []
-    chapter_order = [str(code) for code in order]
+    chapter_order = [str(code) for code in order if str(code)]
     for item in items:
-        if item.chapter not in chapter_order:
+        if item.chapter and item.chapter not in chapter_order:
             chapter_order.append(item.chapter)
     titles = chapters.get("titles", {}) if isinstance(chapters, dict) else {}
     chapter_titles = (
@@ -411,6 +415,8 @@ def project_title_for(state: Any) -> str:
 
 def chapter_title_for(state: Any, chapter: str) -> str:
     """Deduce el título de un capítulo desde proyecto o bases cargadas."""
+    if not chapter:
+        return "Sin capítulo"
     if chapter in state.chapter_titles:
         return state.chapter_titles[chapter]
     for dataset in (state.budget_dataset, *state.reference_bases):
