@@ -89,9 +89,11 @@ coloca o mueve su carpeta completa y reinicia: `tools/redaccion/document_structu
 `tools/redaccion/quality_assurance`, `tools/redaccion/price_justification`, `tools/redaccion/planning`,
 `tools/redaccion/pptp`, `tools/redaccion/rcd`, `tools/redaccion/safety_health`, `tools/seguimiento/certifications`,
 `tools/seguimiento/invoicing`, `tools/utilidades/sda` o `tools/bim`.
-Cada carpeta contiene la entrada de la herramienta y sus scripts y recursos.
-En código fuente son archivos `.py`; en la versión instalada son extensiones
-`.pyd`. Conserva `tools/_shared`, que contiene cálculos y constantes comunes.
+En código fuente cada carpeta contiene la entrada, los scripts y los recursos.
+En la versión instalada la entrada y los scripts forman una extensión `.pyd`
+en la carpeta superior, junto a la carpeta de recursos; para retirar una
+herramienta instalada mueve ambos. Conserva `tools/_shared`, que contiene
+cálculos y constantes comunes.
 Si `tools` falta o está vacía, puedes seguir editando presupuestos. Los datos
 guardados de las herramientas ausentes se conservan en el JSON sin recalcularse;
 se muestra un aviso al abrir esos proyectos. Instala solo módulos de confianza.

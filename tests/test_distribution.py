@@ -231,6 +231,11 @@ class DistributionTests(unittest.TestCase):
         self.assertIn('$env:mplbackend = "agg"', build_script)
         self.assertIn("--module", build_script)
         self.assertIn("--nofollow-imports", build_script)
+        self.assertIn('"--include-package=$modulename"', build_script)
+        self.assertIn('--nofollow-import-to="tools.*"', build_script)
+        self.assertIn("--include-module=sqlite3", build_script)
+        self.assertIn(r'platforms\qwindows.dll', build_script)
+        self.assertIn('copy-item -literalpath $plugindirectory.fullname -destination $distributiondirectory', build_script)
         self.assertIn('"tools"', build_script)
         self.assertIn('copy-item', build_script)
         self.assertIn("discover_tools", build_script)
@@ -238,6 +243,7 @@ class DistributionTests(unittest.TestCase):
         self.assertIn("--include-package=cryptography", build_script)
         self.assertNotIn("--include-data-dir=archivos=archivos", build_script)
         self.assertNotIn("--include-data-dir=datos=datos", build_script)
+        self.assertNotIn("--include-data-dir=plantillas=plantillas", build_script)
         self.assertIn("get-childitem $toolssource -recurse -file", build_script)
         self.assertIn("destination = join-path $installedtools $relativepath", build_script)
         self.assertTrue((ROOT / "tools" / "redaccion" / "safety_health" / "datos" /
@@ -304,12 +310,37 @@ class DistributionTests(unittest.TestCase):
         )
         cleanup = script.split("[InstallDelete]", 1)[1].split("[Files]", 1)[0]
         self.assertIn(
-            'Name: "{app}\\tools\\redaccion\\quality_assurance\\__init__*.pyd"; Components: not redaccion\\quality_assurance',
+            'Name: "{app}\\tools\\redaccion\\quality_assurance*.pyd"; Components: not redaccion\\quality_assurance',
             cleanup,
+        )
+        self.assertIn('Name: "{app}\\tools\\redaccion\\quality_assurance\\__init__*.pyd"', cleanup)
+        self.assertIn(
+            'Source: "{#AppDist}\\tools\\redaccion\\quality_assurance*.pyd"; '
+            'DestDir: "{app}\\tools\\redaccion"; Flags: ignoreversion; '
+            'Components: redaccion\\quality_assurance',
+            files,
         )
         self.assertIn('Name: "{app}\\tools\\quality_assurance\\__init__*.pyd"', cleanup)
         self.assertIn("PreserveLibrary('quality_assurance')", script)
         self.assertIn('Flags: onlyifdoesntexist; Components: redaccion\\quality_assurance', files)
+
+    def test_installer_allows_empty_optional_resource_directories(self):
+        """Las herramientas compiladas pueden no tener recursos adicionales."""
+        script = (ROOT / "installer" / "GestorDeProyectos.iss").read_text(encoding="utf-8-sig")
+        files = script.split("[Files]", 1)[1].split("[Icons]", 1)[0].splitlines()
+        for directory in (
+            r"redaccion\document_structure", r"redaccion\planning",
+            r"redaccion\price_justification", r"seguimiento\certifications",
+            r"seguimiento\invoicing", r"utilidades\sda",
+        ):
+            with self.subTest(directory=directory):
+                source = f'Source: "{{#AppDist}}\\tools\\{directory}\\*"'
+                entry = next(line for line in files if line.startswith(source))
+                self.assertIn("skipifsourcedoesntexist", entry)
+        self.assertIn(
+            'Source: "{#AppDist}\\tools\\redaccion\\price_justification\\BIBLIOTECA.zip";',
+            "\n".join(files),
+        )
 
 
 if __name__ == "__main__":

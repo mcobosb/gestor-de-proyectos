@@ -107,14 +107,29 @@ foreach ($tool in Get-ChildItem $toolsSource -Filter "*.py" -Recurse -File) {
     $relativePath = $tool.FullName.Substring($toolsSource.Length + 1)
     $relativeDirectory = Split-Path $relativePath -Parent
     $isPackage = $tool.Name -eq "__init__.py"
-    if ($isPackage -and -not $relativeDirectory) {
+    $parts = $relativePath -split '[\\/]'
+    $packageRoot = $null
+    if ($parts[0] -in @("redaccion", "seguimiento", "utilidades")) {
+        if ($parts.Count -ge 3) {
+            $packageRoot = Join-Path $parts[0] $parts[1]
+        }
+    } elseif ($parts.Count -ge 2 -and -not $parts[0].StartsWith("_")) {
+        $packageRoot = $parts[0]
+    }
+    if ($packageRoot) {
+        if (-not $isPackage -or $relativeDirectory -ne $packageRoot) {
+            continue
+        }
+    } elseif ($isPackage) {
         continue
     }
     $moduleName = $tool.BaseName
     $compileTarget = $tool.FullName
+    $packageOptions = @()
     if ($isPackage) {
         $moduleName = Split-Path $tool.DirectoryName -Leaf
         $compileTarget = $tool.DirectoryName
+        $packageOptions = @("--include-package=$moduleName")
     }
     $moduleOutput = Join-Path $toolsOutput $relativePath.Replace(".py", "")
     if (Test-Path $moduleOutput) {
@@ -124,6 +139,7 @@ foreach ($tool in Get-ChildItem $toolsSource -Filter "*.py" -Recurse -File) {
     & $python -m nuitka `
         --module `
         --nofollow-imports `
+        @packageOptions `
         @compilerOptions `
         --assume-yes-for-downloads `
         --output-dir=$moduleOutput `
@@ -137,7 +153,7 @@ foreach ($tool in Get-ChildItem $toolsSource -Filter "*.py" -Recurse -File) {
     }
     $extensionName = $extension[0].Name
     if ($isPackage) {
-        $extensionName = "__init__" + $extensionName.Substring($moduleName.Length)
+        $relativeDirectory = Split-Path $relativeDirectory -Parent
     }
     $relativeDestination = $extensionName
     if ($relativeDirectory) {
@@ -154,6 +170,8 @@ foreach ($tool in Get-ChildItem $toolsSource -Filter "*.py" -Recurse -File) {
     @compilerOptions `
     --assume-yes-for-downloads `
     --enable-plugin=pyside6 `
+    --nofollow-import-to=tools `
+    --nofollow-import-to="tools.*" `
     --windows-console-mode=disable `
     --windows-icon-from-ico=iconos\logo.ico `
     --company-name="Manuel Cobos Budia" `
@@ -164,13 +182,14 @@ foreach ($tool in Get-ChildItem $toolsSource -Filter "*.py" -Recurse -File) {
     --output-dir=$nuitkaOutput `
     --output-filename=GestorDeProyectos.exe `
     --include-data-dir=iconos=iconos `
-    --include-data-dir=plantillas=plantillas `
     --include-package-data=matplotlib `
     --include-package-data=pdfminer `
     --include-package-data=pypdfium2 `
     --include-package-data=pypdfium2_raw `
     --include-package=matplotlib `
     --include-package=openpyxl `
+    --include-package=odf `
+    --include-package=reportlab `
     --include-package=PIL `
     --include-package=PySide6 `
     --include-package=cryptography `
@@ -194,10 +213,15 @@ foreach ($tool in Get-ChildItem $toolsSource -Filter "*.py" -Recurse -File) {
     --include-module=vtkmodules.vtkRenderingOpenGL2 `
     --include-module=decimal `
     --include-module=calendar `
+    --include-module=argparse `
+    --include-module=contextlib `
     --include-module=html `
     --include-module=hashlib `
     --include-module=queue `
+    --include-module=pickle `
+    --include-module=sqlite3 `
     --include-module=threading `
+    --include-module=traceback `
     --include-module=uuid `
     --include-module=subprocess `
     --include-module=textwrap `
@@ -215,6 +239,13 @@ if (-not (Test-Path (Join-Path $distributionDirectory "GestorDeProyectos.exe")))
 }
 if (Test-Path (Join-Path $distributionDirectory "bc3_gui.py")) {
     throw "La carpeta de distribución contiene código fuente sin compilar."
+}
+$qtPlugins = Join-Path $distributionDirectory "PySide6\qt-plugins"
+if (-not (Test-Path -LiteralPath (Join-Path $qtPlugins "platforms\qwindows.dll") -PathType Leaf)) {
+    throw "La distribución no contiene el complemento de plataforma Qt para Windows."
+}
+foreach ($pluginDirectory in Get-ChildItem -LiteralPath $qtPlugins -Directory) {
+    Copy-Item -LiteralPath $pluginDirectory.FullName -Destination $distributionDirectory -Recurse -Force
 }
 $installedTools = Join-Path $distributionDirectory "tools"
 New-Item -ItemType Directory -Force -Path $installedTools | Out-Null

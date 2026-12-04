@@ -969,10 +969,10 @@ preexistente ajena al bloque importado se conserva.
 El programa informa de bibliotecas inválidas, fichas ausentes o modificadas y
 secciones que falten, sin generar documentos incompletos.
 
-En la distribución instalada, el script de compilación genera extensiones `.pyd`
-separadas, conserva la estructura de carpetas y copia los recursos de cada
-herramienta, sin distribuir su código fuente. Para retirar una herramienta,
-mueve su carpeta completa fuera de `tools` y reinicia. Los complementos nuevos deben ser
+En la distribución instalada, cada herramienta se compila como una extensión
+`.pyd` situada junto a su carpeta de recursos, sin distribuir su código fuente.
+Para retirar una herramienta, mueve la extensión y su carpeta de recursos fuera
+de `tools` y reinicia. Los complementos nuevos deben ser
 compatibles con la versión y arquitectura de Python usadas para compilar la app;
 si requieren dependencias nuevas, estas también deben incluirse en la distribución.
 Los módulos se ejecutan como parte del programa: instala solo herramientas de
@@ -1039,7 +1039,6 @@ Después, desde PowerShell en la carpeta del proyecto:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-build.txt
-New-Item -ItemType Directory -Force plantillas | Out-Null
 .\build_installer.ps1
 ```
 
@@ -1047,7 +1046,7 @@ El script exige los recursos indicados en su lista de comprobación, incluidos
 `tools\BCCA2023_V02.bc3` y
 `tools\redaccion\quality_assurance\Plan_Aseguramiento_Calidad_CTE_CE_PG3-v2.xlsx`;
 estos dos archivos no están versionados y deben aportarse antes de compilar.
-La carpeta `plantillas` puede contener plantillas propias o estar vacía.
+El instalador no incluye plantillas; cada usuario puede seleccionarlas después.
 
 El instalador generado aparece en `dist\GestorDeProyectos-Setup-2.4.0.exe`.
 Permite instalar los módulos opcionales ofrecidos o una selección personalizada.
