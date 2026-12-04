@@ -14,7 +14,7 @@ import webbrowser
 from uuid import uuid4
 
 from PySide6.QtCore import QObject, QRunnable, QSignalBlocker, QSize, Qt, QThreadPool, QTimer, Signal, Slot
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QResizeEvent
+from PySide6.QtGui import QAction, QCloseEvent, QColor, QKeySequence, QResizeEvent
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
@@ -277,6 +277,7 @@ class BudgetMainWindow(QMainWindow):
             QIcon(str(application_directory(__file__) / "iconos" / "logo.ico"))
         )
         self.reference_bases: list[Bc3Dataset] = []
+        self._reference_chapters_with_work: dict[Bc3Dataset, set[str]] = {}
         local_data = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
         self.reference_cache_root = local_data / "Gestor de Proyectos" / "bases_referencia"
         self._reference_loads: dict[Path, _ReferenceLoad] = {}
@@ -1420,6 +1421,10 @@ class BudgetMainWindow(QMainWindow):
 
     def refresh_reference_tree(self) -> None:
         """Reconstruye el árbol de referencia respetando el filtro actual."""
+        self._reference_chapters_with_work = {
+            base: chapters for base, chapters in self._reference_chapters_with_work.items()
+            if base in self.reference_bases
+        }
         self.selected_reference = None
         self.reference_details.clear()
         blocker = QSignalBlocker(self.reference_tree)
@@ -1618,7 +1623,10 @@ class BudgetMainWindow(QMainWindow):
         for code, quantity in children:
             if term and not ancestor_matches and code not in matches:
                 continue
-            self._reference_item(parent, base_index, code, quantity)
+            self._reference_item(
+                parent, base_index, code, quantity,
+                subchapter=bool(parent_code and is_chapter_code(parent_code)),
+            )
 
     @staticmethod
     def _reference_matching_ancestors(base: Bc3Dataset, term: str) -> set[str]:
@@ -1728,7 +1736,10 @@ class BudgetMainWindow(QMainWindow):
         self, parent: QTreeWidgetItem, base_index: int, base: Bc3Dataset, code: str
     ) -> QTreeWidgetItem:
         """Inserta un concepto y prepara sus descendientes para desplegarlos."""
-        item = self._reference_item(parent, base_index, code, None)
+        item = self._reference_item(
+            parent, base_index, code, None,
+            subchapter=parent.data(0, ROW_KIND) == "reference",
+        )
         if is_chapter_code(code) and any(
             is_chapter_code(child)
             or (child in base.concepts and base.concepts[child].ctype == "0")
@@ -1754,6 +1765,28 @@ class BudgetMainWindow(QMainWindow):
                 if concept and concept.ctype == "0":
                     self._reference_item(item, base_index, child, None)
 
+    def _chapters_with_work(self, base: Bc3Dataset) -> set[str]:
+        """Localiza capítulos con partidas propias o descendientes, incluso con ciclos."""
+        if base not in self._reference_chapters_with_work:
+            parents: dict[str, set[str]] = {}
+            chapters: set[str] = set()
+            for chapter, children in base.chapter_children.items():
+                if not is_chapter_code(chapter):
+                    continue
+                for child in children:
+                    if is_chapter_code(child):
+                        parents.setdefault(child, set()).add(chapter)
+                    elif child in base.concepts and base.concepts[child].ctype == "0":
+                        chapters.add(chapter)
+            pending = list(chapters)
+            while pending:
+                for parent in parents.get(pending.pop(), ()):
+                    if parent not in chapters:
+                        chapters.add(parent)
+                        pending.append(parent)
+            self._reference_chapters_with_work[base] = chapters
+        return self._reference_chapters_with_work[base]
+
     def _reference_item(
         self,
         parent: QTreeWidgetItem,
@@ -1762,6 +1795,7 @@ class BudgetMainWindow(QMainWindow):
         quantity: float | None,
         *,
         label: str | None = None,
+        subchapter: bool = False,
     ) -> QTreeWidgetItem:
         """Crea una fila de referencia con sus metadatos de selección."""
         concept = self.reference_bases[base_index].concepts.get(code, Concept(code))
@@ -1776,6 +1810,14 @@ class BudgetMainWindow(QMainWindow):
         item.setText(4, self.reference_bases[base_index].path.stem)
         item.setData(0, ROW_KIND, "reference")
         item.setData(0, ROW_DATA, (base_index, code))
+        if (
+            subchapter and is_chapter_code(code)
+            and code not in self._chapters_with_work(self.reference_bases[base_index])
+        ):
+            for column in range(self.reference_tree.columnCount()):
+                item.setBackground(column, QColor("#ffe3e3"))
+                item.setForeground(column, QColor("#4c2020"))
+            item.setToolTip(0, "Subcapítulo sin unidades de obra.")
         if parent is self.reference_tree.invisibleRootItem():
             self.reference_tree.addTopLevelItem(item)
         return item

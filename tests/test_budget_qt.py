@@ -3903,6 +3903,106 @@ class BudgetQtWindowTests(unittest.TestCase):
             self.assertEqual([item.code for item in window.budget_items], ["P1"])
             self.assertIn("Partida uno", window.reference_details.toPlainText())
 
+    def test_reference_empty_subchapters_are_highlighted_in_both_views(self) -> None:
+        """Distingue ramas vacías de partidas descendientes y tolera ciclos."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            path = Path(directory) / "base.bc3"
+            path.touch()
+            base = Bc3Dataset(path)
+            base.root_codes = ["A#", "X#"]
+            base.concepts = {
+                code: Concept(code, summary=summary, ctype=kind)
+                for code, summary, kind in (
+                    ("A#", "Capítulo", "0"), ("X#", "Capítulo vacío", "0"),
+                    ("E#", "Vacío", "0"), ("M#", "Solo recursos", "0"),
+                    ("N#", "Con descendiente", "0"), ("L#", "Con partida", "0"),
+                    ("C#", "Ciclo", "0"), ("D#", "Ciclo vacío", "0"),
+                    ("P#", "Con partida directa", "0"),
+                    ("P1", "Partida", "0"), ("MO", "Recurso", "1"),
+                )
+            }
+            base.chapter_children = {
+                "A#": ["E#", "M#", "N#", "C#", "P#"],
+                "M#": ["MO"], "N#": ["L#"], "L#": ["P1"],
+                "C#": ["D#"], "D#": ["C#"], "P#": ["P1"],
+            }
+            window.reference_bases = [base]
+            window.refresh_reference_tree()
+            tree = window.reference_tree
+            chapter = tree.topLevelItem(0)
+            self.assertEqual(chapter.background(0).style(), Qt.BrushStyle.NoBrush)
+            self.assertEqual(tree.topLevelItem(1).background(0).style(), Qt.BrushStyle.NoBrush)
+            chapter.setExpanded(True)
+            for index, highlighted in enumerate((True, True, False, True, False)):
+                row = chapter.child(index)
+                for column in range(tree.columnCount()):
+                    brush = row.background(column)
+                    if highlighted:
+                        self.assertEqual(brush.color().name(), "#ffe3e3")
+                        self.assertEqual(row.foreground(column).color().name(), "#4c2020")
+                    else:
+                        self.assertEqual(brush.style(), Qt.BrushStyle.NoBrush)
+            self.assertIn("sin unidades", chapter.child(0).toolTip(0))
+
+            window.reference_level_button.click()
+            window._reference_item_double_clicked(tree.topLevelItem(0), 0)
+            self.assertEqual(tree.topLevelItem(0).background(0).color().name(), "#ffe3e3")
+            self.assertEqual(tree.topLevelItem(2).background(0).style(), Qt.BrushStyle.NoBrush)
+            window.reference_search.setText("Vacío")
+            self.assertEqual(tree.topLevelItem(0).background(0).color().name(), "#ffe3e3")
+
+            replacement = Bc3Dataset(path)
+            replacement.root_codes = ["A#"]
+            replacement.concepts = base.concepts
+            replacement.chapter_children = {"A#": ["E#"], "E#": ["P1"]}
+            window.reference_bases = [replacement]
+            window.reference_search.clear()
+            window.refresh_reference_tree()
+            self.assertEqual(tree.topLevelItem(0).background(0).style(), Qt.BrushStyle.NoBrush)
+            self.assertNotIn(base, window._reference_chapters_with_work)
+
+    def test_empty_reference_subchapter_background_is_visible_in_both_themes(self) -> None:
+        """Comprueba el color realmente pintado con temas claro y oscuro."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            window = BudgetMainWindow()
+            try:
+                path = Path(directory) / "base.bc3"
+                path.touch()
+                base = Bc3Dataset(path)
+                base.root_codes = ["A#"]
+                base.concepts = {
+                    "A#": Concept("A#", summary="Capítulo"),
+                    "E#": Concept("E#", summary="Vacío"),
+                }
+                base.chapter_children = {"A#": ["E#"]}
+                window.reference_bases = [base]
+                window.refresh_reference_tree()
+                window.show()
+                tree = window.reference_tree
+                chapter = tree.topLevelItem(0)
+                chapter.setExpanded(True)
+                row = chapter.child(0)
+                for theme in ("light", "dark"):
+                    apply_theme(self.application, theme)
+                    self.application.processEvents()
+                    rect = tree.visualItemRect(row)
+                    image = tree.viewport().grab().toImage()
+                    self.assertEqual(
+                        image.pixelColor(tree.viewport().width() - 12, rect.center().y()).name(),
+                        "#ffe3e3",
+                    )
+            finally:
+                window.close()
+                window.deleteLater()
+                self.application.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                apply_theme(self.application, "system")
+
     def test_reference_resource_filter_scans_edges_linearly(self) -> None:
         """Evita búsquedas cuadráticas de raíces al filtrar una base de recursos."""
         class CountingChildren(list):
