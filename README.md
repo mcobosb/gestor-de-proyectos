@@ -4,6 +4,13 @@ Aplicación de escritorio para Windows que reúne el presupuesto, la documentaci
 
 [Descargas](https://github.com/mcobosb/gestor-de-proyectos/releases) · [Manual de usuario](docs/MANUAL_USUARIO.md) · [Guía detallada](docs/GUIA_DETALLADA.md) · [Historial de cambios](CHANGELOG.md)
 
+## Release v2.4.1
+
+- **Bases de referencia:** panel separable y subcapítulos sin unidades resaltados.
+- **Presupuesto:** incorporación de partidas al capítulo seleccionado o fuera de capítulos y nuevos atajos de teclado para incorporar, mover y eliminar.
+- **Guardado e inicio:** selector nativo de carpetas en Windows y pantalla de inicio con progreso y versión.
+- **Distribución:** actualización del instalador y del catálogo de calidad.
+
 ## Release v2.4.0
 
 - **Versión:** actualizados la aplicación y el instalador de Windows a 2.4.0.

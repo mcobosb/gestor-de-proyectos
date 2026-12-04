@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.4.1 — 2026-12-04
+
+- **Bases de referencia.** El panel puede separarse en una ventana independiente
+  y los subcapítulos sin unidades de obra se resaltan en rojo claro.
+- **Presupuesto.** Las partidas copiadas se incorporan al capítulo seleccionado
+  o fuera de los capítulos si no hay selección. Se pueden mover con las flechas
+  y eliminar con Supr; la eliminación de capítulos requiere confirmación.
+  La flecha izquierda incorpora al presupuesto la partida de referencia seleccionada.
+- **Guardado.** La selección de carpeta para proyectos colaborativos utiliza el
+  explorador nativo de Windows.
+- **Inicio y distribución.** La pantalla de inicio muestra progreso y versión;
+  se actualiza la creación del instalador y el catálogo de calidad utiliza CSV.
+
 ## 2.4.0 — 2026-12-02
 
 - Actualizadas la versión de la aplicación y la del instalador de Windows.

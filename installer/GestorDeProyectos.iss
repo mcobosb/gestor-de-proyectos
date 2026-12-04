@@ -1,5 +1,5 @@
 ﻿#define AppName "Gestor de Proyectos"
-#define AppVersion "2.4.0"
+#define AppVersion "2.4.1"
 #define AppPublisher "Manuel Cobos Budia"
 #define AppExecutable "GestorDeProyectos.exe"
 
