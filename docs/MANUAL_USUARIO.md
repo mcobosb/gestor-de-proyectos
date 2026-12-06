@@ -829,11 +829,17 @@ Selecciona el tipo de informe, el formato ODT o PDF y su destino. Al terminar,
 el programa intenta abrirlo con la aplicación asociada. Si no puede abrirlo,
 indica dónde ha quedado guardado.
 
-Desde **Archivo → Exportar** puedes guardar el presupuesto, los recursos y los
-descompuestos en hojas ODS editables, y las mediciones en CSV. **Exportar informe
-económico a ODS…** permite elegir cualquiera de los informes económicos
-(mediciones, cuadros de precios, materiales, precios auxiliares y presupuestos)
-y guardarlo como hoja de cálculo editable.
+Desde **Archivo → Exportar** puedes guardar el presupuesto en BC3 o elegir
+**Exportar informe económico a ODS…** o **a CSV…**. Estas dos opciones abren
+un selector con los informes económicos y recursos disponibles.
+Los CSV usan punto y coma y UTF-8;
+si un informe contiene varias hojas, se incluyen consecutivamente, con una
+columna «Hoja» que identifica sus filas y una cabecera para cada hoja.
+El BC3 contiene los capítulos, partidas, mediciones y descomposiciones del
+presupuesto; los códigos repetidos se renombran para evitar conflictos. No
+sustituye al proyecto guardado, que conserva también sus demás datos. El BC3
+usa codificación ANSI y avisa si hay caracteres o delimitadores incompatibles
+o si falta algún recurso necesario para la descomposición.
 
 Los informes no inventan precios ausentes. Si falta un recurso, carga su base de
 referencia o completa los precios necesarios antes de volver a generarlo.

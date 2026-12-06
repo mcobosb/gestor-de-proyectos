@@ -19,7 +19,9 @@ from budget_core import (
     MeasurementLine,
     ProjectItem,
     format_chapter_code,
+    format_measurement_lines,
     is_chapter_code,
+    norm_code,
 )
 from budget_reports import ReportSettings
 
@@ -481,3 +483,126 @@ def report_components(
     """Obtiene la descomposición efectiva utilizada por informes."""
     rows = item.cost_components(component_dataset_for(state, item))
     return rows + item.indirect_components()
+
+
+def write_budget_bc3(target: Path, state: Any) -> None:
+    """Escribe capítulos, partidas, mediciones y recursos efectivos en FIEBDC-3."""
+    records = ["~V|Gestor de proyectos|FIEBDC-3/2020||ANSI|"]
+    used: set[str] = set()
+
+    def code_for(preferred: str, suffix: str = "") -> str:
+        """Reserva un código único, manteniendo el original cuando es posible."""
+        base = re.sub(r"[~|\\\r\n#]", "_", preferred.strip()) or "SIN_CODIGO"
+        candidate = base + suffix
+        index = 2
+        while norm_code(candidate) in used:
+            candidate = f"{base}_{index}{suffix}"
+            index += 1
+        used.add(norm_code(candidate))
+        return candidate
+
+    def text(value: str) -> str:
+        """Valida que el texto no rompa los registros FIEBDC."""
+        value = str(value)
+        if "~" in value or "|" in value:
+            raise ValueError("El texto contiene delimitadores BC3 no admitidos (~ o |).")
+        return value
+
+    def concept(code: str, unit: str, summary: str, price: float, kind: str, description: str = "") -> None:
+        """Añade la definición y el texto opcional de un concepto."""
+        records.append(f"~C|{code}|{text(unit)}|{text(summary)}|{price}||{kind}|")
+        if description:
+            records.append(f"~T|{code}|{text(description)}|")
+
+    def decomposition(parent: str, children: list[tuple[str, float]]) -> None:
+        """Escribe una relación ordenada de conceptos y rendimientos."""
+        if children:
+            detail = "".join(f"{child}\\1\\{quantity}\\" for child, quantity in children)
+            records.append(f"~D|{parent}|{detail}|")
+
+    root = code_for("PROYECTO", "##")
+    concept(root, "", project_title_for(state), 0, "0")
+    chapters = list(dict.fromkeys([
+        *state.chapter_order, *(item.chapter for item in state.budget_items),
+    ]))
+    chapter_codes = {chapter: code_for(chapter.rstrip("#"), "#") for chapter in chapters}
+    decomposition(root, [(chapter_codes[chapter], 1) for chapter in chapters])
+    item_codes = [code_for(item.code) for item in state.budget_items]
+
+    for chapter in chapters:
+        chapter_code = chapter_codes[chapter]
+        concept(chapter_code, "", chapter_title_for(state, chapter), 0, "0")
+        items = [(index, item) for index, item in enumerate(state.budget_items)
+                 if item.chapter == chapter]
+        subchapters = list(dict.fromkeys([
+            *getattr(state, "subchapters", {}).get(chapter, []),
+            *(item.subchapter for _, item in items if item.subchapter),
+        ]))
+        sub_codes = {sub: code_for(sub.rstrip("#"), "#") for sub in subchapters}
+        decomposition(chapter_code, [
+            *((item_codes[index], item.measurement) for index, item in items if not item.subchapter),
+            *((sub_codes[sub], 1) for sub in subchapters),
+        ])
+        for sub in subchapters:
+            concept(sub_codes[sub], "", chapter_title_for(state, sub), 0, "0")
+            decomposition(sub_codes[sub], [
+                (item_codes[index], item.measurement)
+                for index, item in items if item.subchapter == sub
+            ])
+
+        for index, item in items:
+            item_code = item_codes[index]
+            parent = sub_codes[item.subchapter] if item.subchapter else chapter_code
+            concept(item_code, item.unit, item.summary, item.unit_price, "0", item.text)
+            if any("\\" in line.comment or "\\" in line.ltype for line in item.measurement_lines):
+                raise ValueError(f"La medición de {item.code} contiene el delimitador BC3 \\.")
+            lines = [
+                MeasurementLine(
+                    comment=text(line.comment),
+                    units=line.units, length=line.length, width=line.width,
+                    height=line.height, ltype=line.ltype, k=line.k,
+                )
+                for line in item.measurement_lines
+            ]
+            records.append(
+                f"~M|{parent}\\{item_code}|1\\|{item.measurement}|"
+                f"{format_measurement_lines(lines)}|"
+            )
+            dataset = component_dataset_for(state, item)
+
+            def resource(original: str, price: float | None, ancestors: set[str]) -> str:
+                """Copia recursivamente un recurso con su precio efectivo."""
+                if original in ancestors:
+                    raise ValueError(f"Descomposición circular en el recurso {original}.")
+                source = item.component_concepts.get(original)
+                if source is None and dataset:
+                    source = dataset.concepts.get(original)
+                if source is None and price is None and original not in item.component_prices:
+                    raise ValueError(f"No se dispone del recurso {original} de la partida {item.code}.")
+                source = source or Concept(original, summary=original)
+                effective_price = item.component_price(original, source.price) if price is None else price
+                exported = code_for(original)
+                kind = budget_concept_type(state, item, original)
+                concept(exported, source.unit, source.summary, effective_price,
+                        kind if kind in {"0", "1", "2", "3"} else "0", source.text)
+                children = [
+                    (resource(child, None, ancestors | {original}), quantity)
+                    for child, quantity in source.children
+                ]
+                decomposition(exported, children)
+                return exported
+
+            children = []
+            for child, quantity in item.decomposition:
+                children.append((resource(child, None, set()), quantity))
+            if item.indirect_costs and item.direct_unit_price is not None:
+                if not children:
+                    direct = code_for("DIRECTO")
+                    concept(direct, item.unit, "Coste directo", item.direct_unit_price, "0")
+                    children.append((direct, 1))
+                indirect = code_for("%CI")
+                concept(indirect, "%", "Costes indirectos", item.indirect_costs, "0")
+                children.append((indirect, item.indirect_costs / 100))
+            decomposition(item_code, children)
+
+    target.write_bytes(("\r\n".join(records) + "\r\n").encode("cp1252"))

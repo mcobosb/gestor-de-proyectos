@@ -178,7 +178,7 @@ def format_measurement_lines(lines: list[MeasurementLine]) -> str:
     """Conserva los seis campos FIEBDC incorporando K a las unidades."""
     def render(value: float | None) -> str:
         """Serializa un factor numérico como texto o deja vacío el factor ausente."""
-        return "" if value is None else f"{value:g}"
+        return "" if value is None else str(value)
 
     def render_units(line: MeasurementLine) -> str:
         """Integra el coeficiente K en las unidades al reconstruir el detalle BC3."""

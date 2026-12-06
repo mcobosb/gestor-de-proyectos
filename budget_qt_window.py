@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import csv
 from decimal import Decimal
 import json
 import os
@@ -81,6 +82,7 @@ from budget_project import (
     read_project,
     reference_base_for,
     report_components,
+    write_budget_bc3,
     write_project,
 )
 from budget_reports import (
@@ -616,19 +618,14 @@ class BudgetMainWindow(QMainWindow):
         file_menu.addAction(self._file_save_as_action)
         self._export_menu = export_menu = QMenu("Exportar", file_menu)
         file_menu.addMenu(export_menu)
-        export_menu.addAction("Exportar presupuesto a ODS…", self.export_budget_ods)
-        export_menu.addAction("Exportar mediciones a CSV…", self.export_measurements_csv)
-        export_menu.addAction(
-            "Exportar recursos a ODS…",
-            lambda: self.export_resource_report("Recursos"),
-        )
-        export_menu.addAction(
-            "Exportar descompuestos a ODS…",
-            lambda: self.export_resource_report("Descompuestos"),
-        )
+        export_menu.addAction("Exportar presupuesto a BC3…", self.export_budget_bc3)
         export_menu.addAction(
             "Exportar informe económico a ODS…",
-            self.export_economic_report_ods,
+            lambda: self.export_economic_report_ods(),
+        )
+        export_menu.addAction(
+            "Exportar informe económico a CSV…",
+            self.export_economic_report_csv,
         )
         file_menu.addSeparator()
         self._file_settings_action = self._action("Configuración…", self.open_report_settings)
@@ -4486,6 +4483,46 @@ class BudgetMainWindow(QMainWindow):
             return
         self._set_status(f"Presupuesto exportado a {path}")
 
+    def export_budget_csv(self) -> None:
+        """Exporta presupuesto y mediciones a un CSV."""
+        self.export_economic_report_ods("Presupuesto mediciones", "csv")
+
+    def export_budget_bc3(self) -> None:
+        """Exporta el presupuesto actual a FIEBDC-3."""
+        if not self.budget_items:
+            QMessageBox.information(self, "Presupuesto vacío", "No hay partidas que exportar.")
+            return
+        initial_path = self._document_export_initial_path("presupuesto.bc3", "DOC04")
+        if initial_path is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, translate("Exportar presupuesto", source_language="es"),
+            str(initial_path), "BC3 (*.bc3)",
+        )
+        if not path:
+            return
+        try:
+            write_budget_bc3(Path(path), self)
+        except (OSError, ValueError, UnicodeError) as exc:
+            QMessageBox.critical(self, "No se pudo exportar", str(exc))
+            return
+        self._set_status(f"Presupuesto exportado a {path}")
+
+    @staticmethod
+    def _write_spreadsheet(path: Path, sheets: list[dict], file_format: str) -> None:
+        """Escribe las hojas en ODS o en un CSV con una columna de hoja si hay varias."""
+        if file_format == "ods":
+            write_ods(path, sheets)
+        elif file_format == "csv":
+            with path.open("w", encoding="utf-8-sig", newline="") as output:
+                writer = csv.writer(output, delimiter=";")
+                for sheet in sheets:
+                    for index, row in enumerate(sheet["rows"]):
+                        prefix = ["Hoja" if index == 0 else sheet["name"]] if len(sheets) > 1 else []
+                        writer.writerow([*prefix, *row])
+        else:
+            raise ValueError(f"Formato de exportación desconocido: {file_format}")
+
     def export_measurements_csv(self) -> None:
         """Exporta las mediciones editables a CSV."""
         if not self.budget_items:
@@ -4502,8 +4539,6 @@ class BudgetMainWindow(QMainWindow):
             return
         try:
             with Path(path).open("w", encoding="utf-8-sig", newline="") as output:
-                import csv
-
                 writer = csv.writer(output, delimiter=";")
                 writer.writerow(("Código", "Comentario", "Uds", "Longitud", "Anchura", "Altura", "K", "Parcial"))
                 for item in self.budget_items:
@@ -4517,21 +4552,22 @@ class BudgetMainWindow(QMainWindow):
             return
         self._set_status(f"Mediciones exportadas a {path}")
 
-    def export_resource_report(self, report: str) -> None:
-        """Exporta recursos o descompuestos del presupuesto a ODS."""
+    def export_resource_report(self, report: str, file_format: str = "ods") -> None:
+        """Exporta recursos o descompuestos del presupuesto a ODS o CSV."""
         if not self.budget_items:
             QMessageBox.information(
                 self, "Presupuesto vacío", "No hay partidas que exportar."
             )
             return
-        initial_path = self._document_export_initial_path(f"{report}.ods", "DOC04")
+        initial_path = self._document_export_initial_path(f"{report}.{file_format}", "DOC04")
         if initial_path is None:
             return
         path, _ = QFileDialog.getSaveFileName(
             self,
             translate(f"Exportar {report.lower()}", source_language="es"),
             str(initial_path),
-            f"{translate('Hoja ODS', source_language='es')} (*.ods)",
+            (f"{translate('Hoja ODS', source_language='es')} (*.ods)"
+             if file_format == "ods" else "CSV (*.csv)"),
         )
         if not path:
             return
@@ -4577,7 +4613,7 @@ class BudgetMainWindow(QMainWindow):
                         ))
             if resources:
                 rows.extend((*key, float(value)) for key, value in grouped.items())
-            write_ods(
+            self._write_spreadsheet(
                 Path(path),
                 [{
                     "name": report,
@@ -4587,39 +4623,50 @@ class BudgetMainWindow(QMainWindow):
                         {4: 2, 6: 4} if resources else {5: 4, 6: 2, 7: 2}
                     ),
                 }],
+                file_format,
             )
         except (ImportError, OSError, ValueError) as exc:
             QMessageBox.critical(self, "No se pudo exportar", str(exc))
             return
         self._set_status(f"{report} exportados a {path}")
 
-    def export_economic_report_ods(self, report: str | None = None) -> None:
-        """Exporta cualquiera de los informes económicos a un libro ODS editable."""
+    def export_economic_report_csv(self) -> None:
+        """Permite seleccionar un informe económico y exportarlo a CSV."""
+        self.export_economic_report_ods(file_format="csv")
+
+    def export_economic_report_ods(
+        self, report: str | None = None, file_format: str = "ods",
+    ) -> None:
+        """Exporta cualquiera de los informes económicos a ODS o CSV."""
         if not self.budget_items:
             QMessageBox.information(self, "Presupuesto vacío", "No hay partidas que exportar.")
             return
         if report is None:
             report, accepted = QInputDialog.getItem(
                 self,
-                translate("Exportar informe económico a ODS", source_language="es"),
+                translate(f"Exportar informe económico a {file_format.upper()}", source_language="es"),
                 translate("Selecciona el informe", source_language="es"),
-                list(REPORT_NAMES),
+                [*REPORT_NAMES, "Recursos"],
                 0,
                 False,
             )
             if not accepted:
                 return
+        if report == "Recursos":
+            self.export_resource_report(report, file_format)
+            return
         if report not in REPORT_NAMES:
             raise ValueError(f"Tipo de informe económico desconocido: {report}")
 
-        initial_path = self._document_export_initial_path(f"{report}.ods", "DOC04")
+        initial_path = self._document_export_initial_path(f"{report}.{file_format}", "DOC04")
         if initial_path is None:
             return
         path, _ = QFileDialog.getSaveFileName(
             self,
             translate(f"Exportar {report.lower()}", source_language="es"),
             str(initial_path),
-            f"{translate('Hoja ODS', source_language='es')} (*.ods)",
+            (f"{translate('Hoja ODS', source_language='es')} (*.ods)"
+             if file_format == "ods" else "CSV (*.csv)"),
         )
         if not path:
             return
@@ -4837,7 +4884,7 @@ class BudgetMainWindow(QMainWindow):
             ])
 
         try:
-            write_ods(Path(path), sheets)
+            self._write_spreadsheet(Path(path), sheets, file_format)
         except (ImportError, OSError, ValueError) as exc:
             QMessageBox.critical(self, "No se pudo exportar", str(exc))
             return

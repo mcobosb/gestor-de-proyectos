@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import csv
 import os
 from pathlib import Path
 import shutil
@@ -32,7 +33,7 @@ from budget_qt_settings import SettingsDialog
 from budget_qt_window import BudgetMainWindow
 from budget_reference_cache import load_reference_copy, reference_cache_path
 from budget_qt_theme import apply_theme
-from budget_reports import ReportSettings
+from budget_reports import REPORT_NAMES, ReportSettings
 from project_backups import project_backup_directory, restore_project_backup
 from collaborative_storage import CollaborativeProjectStore
 from localization import get_language, set_language
@@ -3013,10 +3014,9 @@ class BudgetQtWindowTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("budget_qt_window.user_data_directory", return_value=Path(directory)),
-            patch.object(BudgetMainWindow, "export_budget_ods", autospec=True) as budget,
-            patch.object(BudgetMainWindow, "export_measurements_csv", autospec=True) as measurements,
-            patch.object(BudgetMainWindow, "export_resource_report", autospec=True) as resources,
+            patch.object(BudgetMainWindow, "export_budget_bc3", autospec=True) as budget_bc3,
             patch.object(BudgetMainWindow, "export_economic_report_ods", autospec=True) as economic,
+            patch.object(BudgetMainWindow, "export_economic_report_csv", autospec=True) as economic_csv,
             patch.object(BudgetMainWindow, "recover_project_backup", autospec=True) as recover,
         ):
             window = BudgetMainWindow()
@@ -3036,24 +3036,162 @@ class BudgetQtWindowTests(unittest.TestCase):
             self.assertIsNotNone(export_menu)
             actions = export_menu.actions()
             self.assertEqual([action.text() for action in actions], [
-                "Exportar presupuesto a ODS…",
-                "Exportar mediciones a CSV…",
-                "Exportar recursos a ODS…",
-                "Exportar descompuestos a ODS…",
+                "Exportar presupuesto a BC3…",
                 "Exportar informe económico a ODS…",
+                "Exportar informe económico a CSV…",
             ])
+            for label in (action.text() for action in actions):
+                self.assertNotIn(label, file_actions)
             for action in actions:
                 action.trigger()
-            budget.assert_called_once_with(window)
-            measurements.assert_called_once_with(window)
-            self.assertEqual([call.args for call in resources.call_args_list],
-                             [(window, "Recursos"), (window, "Descompuestos")])
+            budget_bc3.assert_called_once_with(window)
             economic.assert_called_once_with(window)
+            economic_csv.assert_called_once_with(window)
             self.assertIn("Consultas", menus)
             self.assertIn("Información", menus)
             window.close()
             window.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    def test_export_menu_selects_economic_report_for_each_format(self) -> None:
+        """Los dos formatos ofrecen todos los informes y conservan los recursos."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            item = ProjectItem("P1", "01#", "ud", "Partida", 1, 10)
+            item.decomposition = [("R1", 2)]
+            item.component_concepts = {"R1": Concept("R1", "ud", "Recurso", 5, "3")}
+            window.budget_items = [item]
+            actions = {action.text(): action for action in window._export_menu.actions()}
+            for file_format in ("ods", "csv"):
+                target = Path(directory) / f"recursos.{file_format}"
+                with (
+                    self.subTest(format=file_format),
+                    patch("budget_qt_window.QInputDialog.getItem", return_value=("Recursos", True)) as select,
+                    patch.object(window, "_document_export_initial_path", return_value=target),
+                    patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+                ):
+                    actions[f"Exportar informe económico a {file_format.upper()}…"].trigger()
+                    self.assertEqual(select.call_args.args[3], [*REPORT_NAMES, "Recursos"])
+                    self.assertTrue(target.is_file())
+                    if file_format == "csv":
+                        with target.open(encoding="utf-8-sig", newline="") as stream:
+                            self.assertTrue(any("R1" in row for row in csv.reader(stream, delimiter=";")))
+                    else:
+                        from odf.opendocument import load
+                        from odf.table import Table
+                        self.assertEqual(load(str(target)).spreadsheet.getElementsByType(Table)[0].getAttribute("name"), "Recursos")
+                target = Path(directory) / f"presupuesto.{file_format}"
+                with (
+                    patch("budget_qt_window.QInputDialog.getItem", return_value=("Presupuesto mediciones", True)),
+                    patch.object(window, "_document_export_initial_path", return_value=target),
+                    patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+                ):
+                    actions[f"Exportar informe económico a {file_format.upper()}…"].trigger()
+                    self.assertTrue(target.is_file())
+                with (
+                    patch("budget_qt_window.QInputDialog.getItem", return_value=("", False)),
+                    patch("budget_qt_window.QFileDialog.getSaveFileName") as save,
+                ):
+                    actions[f"Exportar informe económico a {file_format.upper()}…"].trigger()
+                    save.assert_not_called()
+
+    def test_csv_exports_preserve_report_rows_and_multiple_sheets(self) -> None:
+        """Exporta presupuesto, recursos e informes completos como CSV."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            item = ProjectItem("P1", "01#", "m", "Partida", 6, 10)
+            item.measurement_lines = [MeasurementLine(comment="Tramo; A", units=2, length=3)]
+            item.decomposition = [("R1", 2)]
+            item.component_concepts = {"R1": Concept("R1", "ud", "Recurso", 5, "3")}
+            window.budget_items = [item]
+            window.chapter_order = ["01#"]
+            target = Path(directory) / "informe.csv"
+            with (
+                patch.object(window, "_document_export_initial_path", return_value=target),
+                patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+            ):
+                window.export_budget_csv()
+                with target.open(encoding="utf-8-sig", newline="") as stream:
+                    rows = list(csv.reader(stream, delimiter=";"))
+                self.assertEqual(rows[0][:3], ["Hoja", "Capítulo", "Código"])
+                self.assertTrue(any(row[0] == "Presupuesto" and row[2] == "P1" for row in rows))
+                self.assertTrue(any(row[0] == "Mediciones" and "Tramo; A" in row for row in rows))
+                for report in ("Recursos", "Descompuestos"):
+                    window.export_resource_report(report, "csv")
+                    with target.open(encoding="utf-8-sig", newline="") as stream:
+                        rows = list(csv.reader(stream, delimiter=";"))
+                    self.assertTrue(any("R1" in row for row in rows[1:]))
+                for report in REPORT_NAMES:
+                    with self.subTest(report=report):
+                        window.export_economic_report_ods(report, "csv")
+                        with target.open(encoding="utf-8-sig", newline="") as stream:
+                            self.assertGreaterEqual(len(list(csv.reader(stream, delimiter=";"))), 1)
+
+    def test_bc3_export_roundtrips_budget_and_edited_resources(self) -> None:
+        """Conserva capítulos, mediciones, precios y recursos al reimportar BC3."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            first = ProjectItem("P1", "01#", "m", "Partida", 6.25, 10, text="Descripción")
+            first.subchapter = "01.1#"
+            first.measurement_lines = [MeasurementLine(comment="Tramo", units=1, length=3.123456789, k=2)]
+            first.decomposition = [("R1", 2)]
+            first.component_concepts = {"R1": Concept("R1", "ud", "Material", 4, "3")}
+            first.component_prices = {"R1": 5}
+            second = ProjectItem("P2", "01#", "ud", "Otra", 3, 7)
+            second.decomposition = [("R1", 1)]
+            second.component_concepts = {"R1": Concept("R1", "ud", "Material", 7, "3")}
+            window.budget_items = [first, second]
+            window.chapter_order = ["01#"]
+            window.chapter_titles = {"01#": "Capítulo", "01.1#": "Subcapítulo"}
+            target = Path(directory) / "presupuesto.bc3"
+            with (
+                patch.object(window, "_document_export_initial_path", return_value=target),
+                patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+            ):
+                window.export_budget_bc3()
+            dataset = Bc3Dataset(target)
+            items = {item.code: item for item in dataset.to_project_items()}
+            self.assertEqual(set(items), {"P1", "P2"})
+            self.assertEqual(items["P1"].subchapter, "01.1#")
+            self.assertEqual((items["P1"].measurement, items["P1"].unit_price), (6.25, 10))
+            self.assertEqual(items["P1"].measurement_lines[0].partial, 6.25)
+            self.assertEqual(items["P1"].measurement_lines[0].length, 3.123456789)
+            self.assertEqual(items["P1"].text, "DESCRIPCIÓN")
+            first_resource = items["P1"].decomposition[0][0]
+            second_resource = items["P2"].decomposition[0][0]
+            self.assertNotEqual(first_resource, second_resource)
+            self.assertEqual(dataset.concepts[first_resource].price, 5)
+            self.assertEqual(dataset.concepts[second_resource].price, 7)
+
+    def test_bc3_export_reports_missing_resources_without_overwriting(self) -> None:
+        """Informa de recursos sin precio antes de sobrescribir el destino."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            item = ProjectItem("P1", "01#", "ud", "Partida", 1, 10)
+            item.decomposition = [("FALTA", 1)]
+            window.budget_items = [item]
+            target = Path(directory) / "presupuesto.bc3"
+            target.write_bytes(b"original")
+            with (
+                patch.object(window, "_document_export_initial_path", return_value=target),
+                patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+                patch("budget_qt_window.QMessageBox.critical") as error,
+            ):
+                window.export_budget_bc3()
+            self.assertIn("FALTA", error.call_args.args[2])
+            self.assertEqual(target.read_bytes(), b"original")
 
     def test_economic_reports_export_as_editable_ods(self) -> None:
         """Genera en ODS todos los informes económicos disponibles."""
