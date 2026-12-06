@@ -33,6 +33,7 @@ from budget_qt_window import BudgetMainWindow
 from budget_reference_cache import load_reference_copy, reference_cache_path
 from budget_qt_theme import apply_theme
 from budget_reports import ReportSettings
+from project_backups import project_backup_directory, restore_project_backup
 from collaborative_storage import CollaborativeProjectStore
 from localization import get_language, set_language
 from qt_localization import (
@@ -2974,6 +2975,39 @@ class BudgetQtWindowTests(unittest.TestCase):
             window.close()
             self.application.processEvents()
 
+    def test_json_saves_keep_a_restorable_previous_version(self) -> None:
+        """Conserva una versión comprimida anterior a cada guardado del JSON."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                window.budget_items = [
+                    ProjectItem("P1", "01#", "ud", "Original", 1, 10)
+                ]
+                window.chapter_order = ["01#"]
+                project = Path(directory) / "proyecto.json"
+                self.assertTrue(window._write_project_file(project))
+                backups = sorted(project_backup_directory(project).glob("backup_*.zip"))
+                self.assertEqual(len(backups), 1)
+
+                window.budget_items[0].summary = "Modificado"
+                self.assertTrue(window._write_project_file(project))
+                restored = restore_project_backup(backups[0])
+
+                self.assertEqual(
+                    read_project(restored, ReportSettings()).items[0].summary,
+                    "Original",
+                )
+                self.assertEqual(
+                    read_project(project, ReportSettings()).items[0].summary,
+                    "Modificado",
+                )
+            finally:
+                window.close()
+                window.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
     def test_main_qt_menus_move_exports_under_file_without_printing(self) -> None:
         """Conserva las acciones de exportación en Archivo y retira la impresión."""
         with (
@@ -2983,6 +3017,7 @@ class BudgetQtWindowTests(unittest.TestCase):
             patch.object(BudgetMainWindow, "export_measurements_csv", autospec=True) as measurements,
             patch.object(BudgetMainWindow, "export_resource_report", autospec=True) as resources,
             patch.object(BudgetMainWindow, "export_economic_report_ods", autospec=True) as economic,
+            patch.object(BudgetMainWindow, "recover_project_backup", autospec=True) as recover,
         ):
             window = BudgetMainWindow()
             menus = {
@@ -2992,6 +3027,9 @@ class BudgetQtWindowTests(unittest.TestCase):
             self.assertNotIn("Imprimir y exportar", menus)
             self.assertIn("Informes", menus)
             file_actions = {action.text(): action for action in menus["Archivo"].actions()}
+            self.assertIn("Recuperar copia de seguridad…", file_actions)
+            file_actions["Recuperar copia de seguridad…"].trigger()
+            recover.assert_called_once_with(window)
             self.assertNotIn("Imprimir presupuesto", file_actions)
             self.assertNotIn("Vista previa del presupuesto…", file_actions)
             export_menu = file_actions["Exportar"].menu()

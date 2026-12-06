@@ -199,6 +199,22 @@ _TEXT = {
         "Save as collaborative project…",
         "Enregistrer comme projet collaboratif…",
     ),
+    "Recuperar copia de seguridad…": (
+        "Restore a backup…",
+        "Restaurer une sauvegarde…",
+    ),
+    "Recuperar copia de seguridad": (
+        "Restore a backup",
+        "Restaurer une sauvegarde",
+    ),
+    "Copias de seguridad de proyectos (*.zip)": (
+        "Project backups (*.zip)",
+        "Sauvegardes de projets (*.zip)",
+    ),
+    "Se abrirá la copia como un proyecto nuevo; el original no se modificará. ¿Continuar?": (
+        "The backup will open as a new project; the original will not be modified. Continue?",
+        "La sauvegarde sera ouverte comme un nouveau projet ; l'original ne sera pas modifié. Continuer ?",
+    ),
     "Configuración…": ("Settings…", "Paramètres…"),
     "Costes Indirectos (%)": ("Indirect costs (%)", "Coûts indirects (%)"),
     "Precio directo": ("Direct price", "Prix direct"),

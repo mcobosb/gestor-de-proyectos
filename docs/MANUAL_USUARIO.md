@@ -428,6 +428,8 @@ ni archivos de ejemplo de su carpeta. Las bases de referencia se abren por separ
 - **Archivo → Nuevo proyecto**: introduce un nombre y comienza un presupuesto vacío.
 - **Archivo → Importar presupuesto BC3…**: selecciona un BC3 de trabajo.
 - **Archivo → Abrir proyecto (JSON)…**: recupera un proyecto guardado.
+- **Archivo → Recuperar copia de seguridad…**: abre una copia como proyecto
+  nuevo, sin sobrescribir el original.
 - En **Archivo → Recientes** aparecen hasta cinco rutas utilizadas anteriormente.
 
 Al importar un BC3, la app utiliza el JSON del mismo nombre si existe junto a él.
@@ -739,6 +741,15 @@ no cambia el proyecto ni su ruta.
 La carpeta conserva por separado partidas, capítulos, planificación,
 certificaciones y configuración de informes. Los JSON históricos siguen
 abriéndose con **Importar proyecto JSON…**.
+Al abrir un proyecto válido se genera una copia ZIP comprimida junto al archivo
+o carpeta del proyecto. En los guardados posteriores se crea otra si el
+contenido cambió y han pasado 15 minutos desde la última; se conservan las 20
+últimas versiones. Para
+recuperarla, usa **Archivo → Recuperar copia de
+seguridad…**, selecciona el ZIP y confirma; se restaura en otra ruta y el
+original no se reemplaza. Las copias colaborativas incluyen los datos del
+proyecto y sus bibliotecas, pero excluyen los archivos temporales de presencia.
+Las modificaciones que aún no se han guardado no se incluyen en la copia.
 
 En **Colaboración** puedes abrir proyectos compartidos, crear la carpeta,
 cambiar su contraseña y copiar las bibliotecas del proyecto. La contraseña

@@ -94,6 +94,11 @@ from budget_reports import (
 )
 from budget_reference_cache import load_reference_copy, reference_cache_path
 from budget_qt_settings import SettingsDialog
+from project_backups import (
+    create_project_backup,
+    project_backup_directory,
+    restore_project_backup,
+)
 from tools._shared.budget_sources import matches_tool_chapter
 from budget_qt_theme import (
     THEMES,
@@ -599,6 +604,9 @@ class BudgetMainWindow(QMainWindow):
         )
         file_menu.addAction(
             self._action("Importar proyecto JSON…", self.open_project)
+        )
+        file_menu.addAction(
+            self._action("Recuperar copia de seguridad…", self.recover_project_backup)
         )
         self._file_save_action = self._action("Guardar", self.save_project, "Ctrl+S")
         self._file_save_as_action = self._action(
@@ -3232,6 +3240,55 @@ class BudgetMainWindow(QMainWindow):
         if path and self._confirm_project_change():
             self._load_project_file(Path(path))
 
+    def recover_project_backup(self) -> None:
+        """Restaura una copia comprimida como proyecto nuevo sin sobrescribir el original."""
+        source = self.project_path or (
+            self.recent_projects[0] if self.recent_projects else None
+        )
+        initial_path = ""
+        if source is not None:
+            backups = project_backup_directory(source)
+            initial_path = str(backups if backups.is_dir() else source.parent)
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            translate("Recuperar copia de seguridad", source_language="es"),
+            initial_path,
+            translate("Copias de seguridad de proyectos (*.zip)", source_language="es"),
+        )
+        if not path:
+            return
+        answer = QMessageBox.question(
+            self,
+            translate("Recuperar copia de seguridad", source_language="es"),
+            translate(
+                "Se abrirá la copia como un proyecto nuevo; el original no se modificará. ¿Continuar?",
+                source_language="es",
+            ),
+        )
+        if answer != QMessageBox.StandardButton.Yes or not self._confirm_project_change():
+            return
+        try:
+            restored_path = restore_project_backup(Path(path))
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(
+                self, "No se pudo recuperar la copia de seguridad", str(exc)
+            )
+            return
+        loaded = (
+            self._load_collaborative_project(restored_path)
+            if restored_path.is_dir()
+            else self._load_project_file(restored_path)
+        )
+        if loaded:
+            self._set_status(f"Copia recuperada como proyecto nuevo: {restored_path}")
+        else:
+            QMessageBox.warning(
+                self,
+                "Copia restaurada",
+                f"Los archivos se restauraron en:\n{restored_path}\n"
+                "No se pudo abrir el proyecto; los archivos restaurados se conservan.",
+            )
+
     def open_collaborative_project(self) -> None:
         """Selecciona una carpeta colaborativa y carga su manifiesto."""
         path = QFileDialog.getExistingDirectory(
@@ -3272,6 +3329,14 @@ class BudgetMainWindow(QMainWindow):
                 self, "No se pudo abrir el proyecto", f"El archivo no es válido:\n{exc}"
             )
             return False
+        try:
+            create_project_backup(project_path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(
+                self,
+                "Copia de seguridad",
+                f"No se pudo crear una copia de seguridad del proyecto:\n{exc}",
+            )
         if document.budget_dataset and document.budget_dataset.information_type == "3":
             return self._open_certification_view(document.budget_dataset)
         if not self._dismiss_project_windows():
@@ -3348,6 +3413,14 @@ class BudgetMainWindow(QMainWindow):
                 self, "No se pudo abrir el proyecto", str(exc)
             )
             return False
+        try:
+            create_project_backup(root)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(
+                self,
+                "Copia de seguridad",
+                f"No se pudo crear una copia de seguridad del proyecto:\n{exc}",
+            )
         if document.budget_dataset and document.budget_dataset.information_type == "3":
             return self._open_certification_view(document.budget_dataset)
         self._set_certification_read_only(False)
@@ -3500,11 +3573,23 @@ class BudgetMainWindow(QMainWindow):
         """Escribe el proyecto mediante sustitución atómica."""
         if not self._collect_tool_states():
             return False
+        existed = path.is_file()
         try:
+            if existed:
+                create_project_backup(path)
             write_project(path, self._project_payload())
         except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "No se pudo guardar el proyecto", str(exc))
             return False
+        if not existed:
+            try:
+                create_project_backup(path)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(
+                    self,
+                    "Copia de seguridad",
+                    f"El proyecto se guardó, pero no se pudo crear su primera copia:\n{exc}",
+                )
         self.project_path = path
         self._saved_state = deepcopy(self._history_state)
         self.is_dirty = False
@@ -3519,6 +3604,7 @@ class BudgetMainWindow(QMainWindow):
             return False
         root = root.resolve()
         store = self.project_store
+        had_existing_project = project_directory(root) is not None
         try:
             if store is None or store.root != root:
                 if root.exists() and (root / "proyecto.json").is_file():
@@ -3574,6 +3660,8 @@ class BudgetMainWindow(QMainWindow):
                     )
                 if not store.baseline:
                     store.load()
+            if had_existing_project:
+                create_project_backup(root)
             store.save(self)
             if store.last_merges:
                 merged = store.load()
@@ -3614,6 +3702,15 @@ class BudgetMainWindow(QMainWindow):
                 self, "No se pudo guardar el proyecto", str(exc)
             )
             return False
+        if not had_existing_project:
+            try:
+                create_project_backup(root)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(
+                    self,
+                    "Copia de seguridad",
+                    f"El proyecto se guardó, pero no se pudo crear su primera copia:\n{exc}",
+                )
         self._stop_collaboration()
         self.project_store = store
         self.project_path = root
