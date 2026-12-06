@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QStyle
 from PySide6.QtTest import QTest
 
 import qt_app
-from budget_core import Bc3Dataset, Concept
+from budget_core import Bc3Dataset, Concept, MeasurementLine
 from budget_core import ProjectItem
 from budget_project import read_project, write_project
 from budget_qt_settings import SettingsDialog
@@ -2975,13 +2975,14 @@ class BudgetQtWindowTests(unittest.TestCase):
             self.application.processEvents()
 
     def test_main_qt_menus_move_exports_under_file_without_printing(self) -> None:
-        """Conserva las cuatro acciones de exportación en Archivo y retira la impresión."""
+        """Conserva las acciones de exportación en Archivo y retira la impresión."""
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("budget_qt_window.user_data_directory", return_value=Path(directory)),
             patch.object(BudgetMainWindow, "export_budget_ods", autospec=True) as budget,
             patch.object(BudgetMainWindow, "export_measurements_csv", autospec=True) as measurements,
             patch.object(BudgetMainWindow, "export_resource_report", autospec=True) as resources,
+            patch.object(BudgetMainWindow, "export_economic_report_ods", autospec=True) as economic,
         ):
             window = BudgetMainWindow()
             menus = {
@@ -3001,6 +3002,7 @@ class BudgetQtWindowTests(unittest.TestCase):
                 "Exportar mediciones a CSV…",
                 "Exportar recursos a ODS…",
                 "Exportar descompuestos a ODS…",
+                "Exportar informe económico a ODS…",
             ])
             for action in actions:
                 action.trigger()
@@ -3008,11 +3010,62 @@ class BudgetQtWindowTests(unittest.TestCase):
             measurements.assert_called_once_with(window)
             self.assertEqual([call.args for call in resources.call_args_list],
                              [(window, "Recursos"), (window, "Descompuestos")])
+            economic.assert_called_once_with(window)
             self.assertIn("Consultas", menus)
             self.assertIn("Información", menus)
             window.close()
             window.deleteLater()
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    def test_economic_reports_export_as_editable_ods(self) -> None:
+        """Genera en ODS todos los informes económicos disponibles."""
+        from odf.opendocument import load
+        from odf.table import Table, TableCell, TableRow
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            try:
+                item = ProjectItem("P1", "01#", "m", "Partida", 6, 10)
+                item.measurement_lines = [
+                    MeasurementLine(comment="Tramo", units=2, length=3)
+                ]
+                window.budget_items = [item]
+                window.chapter_order = ["01#"]
+                for report in (
+                    "Mediciones",
+                    "Cuadro de precios 1 y 2 por capítulos",
+                    "Descompuestos",
+                    "Materiales",
+                    "Precios Auxiliares",
+                    "Presupuesto mediciones",
+                    "Presupuesto resumen",
+                ):
+                    target = Path(directory) / f"{report}.ods"
+                    with (
+                        self.subTest(report=report),
+                        patch.object(window, "_document_export_initial_path", return_value=target),
+                        patch(
+                            "budget_qt_window.QFileDialog.getSaveFileName",
+                            return_value=(str(target), ""),
+                        ),
+                    ):
+                        window.export_economic_report_ods(report)
+                        workbook = load(str(target))
+                        tables = workbook.spreadsheet.getElementsByType(Table)
+                        self.assertTrue(tables)
+                        if report == "Mediciones":
+                            rows = tables[0].getElementsByType(TableRow)
+                            values = [
+                                cell.getAttribute("value")
+                                for cell in rows[1].getElementsByType(TableCell)
+                            ]
+                            self.assertEqual(values[-1], "6.0")
+            finally:
+                window.close()
+                window.deleteLater()
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def test_query_menu_entries_have_visible_search_icons_and_open_their_catalogues(self) -> None:
         """Conserva los buscadores locales y abre las consultas web."""

@@ -83,7 +83,15 @@ from budget_project import (
     report_components,
     write_project,
 )
-from budget_reports import REPORT_NAMES, ReportSettings, write_pdf
+from budget_reports import (
+    REPORT_NAMES,
+    ReportSettings,
+    _collect_report_resources,
+    amount_in_words,
+    budget_totals,
+    money,
+    write_pdf,
+)
 from budget_reference_cache import load_reference_copy, reference_cache_path
 from budget_qt_settings import SettingsDialog
 from tools._shared.budget_sources import matches_tool_chapter
@@ -609,6 +617,10 @@ class BudgetMainWindow(QMainWindow):
         export_menu.addAction(
             "Exportar descompuestos a ODS…",
             lambda: self.export_resource_report("Descompuestos"),
+        )
+        export_menu.addAction(
+            "Exportar informe económico a ODS…",
+            self.export_economic_report_ods,
         )
         file_menu.addSeparator()
         self._file_settings_action = self._action("Configuración…", self.open_report_settings)
@@ -4483,6 +4495,256 @@ class BudgetMainWindow(QMainWindow):
             QMessageBox.critical(self, "No se pudo exportar", str(exc))
             return
         self._set_status(f"{report} exportados a {path}")
+
+    def export_economic_report_ods(self, report: str | None = None) -> None:
+        """Exporta cualquiera de los informes económicos a un libro ODS editable."""
+        if not self.budget_items:
+            QMessageBox.information(self, "Presupuesto vacío", "No hay partidas que exportar.")
+            return
+        if report is None:
+            report, accepted = QInputDialog.getItem(
+                self,
+                translate("Exportar informe económico a ODS", source_language="es"),
+                translate("Selecciona el informe", source_language="es"),
+                list(REPORT_NAMES),
+                0,
+                False,
+            )
+            if not accepted:
+                return
+        if report not in REPORT_NAMES:
+            raise ValueError(f"Tipo de informe económico desconocido: {report}")
+
+        initial_path = self._document_export_initial_path(f"{report}.ods", "DOC04")
+        if initial_path is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            translate(f"Exportar {report.lower()}", source_language="es"),
+            str(initial_path),
+            f"{translate('Hoja ODS', source_language='es')} (*.ods)",
+        )
+        if not path:
+            return
+
+        chapters = list(dict.fromkeys([
+            *self.chapter_order,
+            *(item.chapter for item in self.budget_items),
+        ]))
+        groups = [
+            (code, [item for item in self.budget_items if item.chapter == code])
+            for code in chapters
+        ]
+        groups = [(code, items) for code, items in groups if items]
+        sheets = []
+
+        if report == "Mediciones":
+            rows = [[
+                "Capítulo", "Nombre capítulo", "Código", "Partida", "Ud",
+                "Comentario", "Uds", "Longitud", "Anchura", "Altura", "K", "Parcial",
+            ]]
+            for item in self.budget_items:
+                for line in item.measurement_lines:
+                    rows.append([
+                        format_chapter_code(item.chapter), self._chapter_title(item.chapter),
+                        item.code, item.summary, item.unit, line.comment, line.units,
+                        line.length, line.width, line.height, line.k, line.partial,
+                    ])
+                rows.append([
+                    format_chapter_code(item.chapter), self._chapter_title(item.chapter),
+                    item.code, item.summary, item.unit, "MEDICIÓN TOTAL",
+                    None, None, None, None, None, item.measurement,
+                ])
+            sheets.append({
+                "name": "Mediciones",
+                "rows": rows,
+                "header": True,
+                "number_formats": {6: 4, 7: 4, 8: 4, 9: 4, 10: 4, 11: 4},
+            })
+        elif report == "Presupuesto mediciones":
+            sheets.extend([
+                {
+                    "name": "Presupuesto",
+                    "rows": [
+                        ["Capítulo", "Código", "Ud", "Descripción", "Medición", "Precio", "Importe"],
+                        *[
+                            [
+                                format_chapter_code(item.chapter), item.code, item.unit,
+                                item.text or item.summary, item.measurement,
+                                item.unit_price, item.import_total,
+                            ]
+                            for item in self.budget_items
+                        ],
+                    ],
+                    "header": True,
+                    "number_formats": {4: 4, 5: 2, 6: 2},
+                },
+                {
+                    "name": "Mediciones",
+                    "rows": [
+                        ["Código", "Comentario", "Uds", "Largo", "Ancho", "Alto", "K", "Parcial"],
+                        *[
+                            [
+                                item.code, line.comment, line.units, line.length,
+                                line.width, line.height, line.k, line.partial,
+                            ]
+                            for item in self.budget_items
+                            for line in item.measurement_lines
+                        ],
+                    ],
+                    "header": True,
+                    "number_formats": {2: 4, 3: 4, 4: 4, 5: 4, 6: 4, 7: 4},
+                },
+            ])
+        elif report == "Descompuestos":
+            rows = [[
+                "Partida", "Recurso", "Tipo", "Ud", "Resumen",
+                "Rendimiento", "Precio", "Importe", "Fuente",
+            ]]
+            try:
+                for item in self.budget_items:
+                    for concept, quantity, price in self._report_components(item):
+                        kind = self._budget_concept_type(item, concept.code)
+                        type_label = {"%": "%", "1": "MO", "2": "MAQ", "3": "MAT"}.get(kind, "AUX")
+                        rows.append([
+                            item.code, concept.code, type_label, concept.unit, concept.summary,
+                            quantity, price, round_half_up(Decimal(str(quantity)) * Decimal(str(price))),
+                            item.source,
+                        ])
+            except (ImportError, OSError, ValueError) as exc:
+                QMessageBox.critical(self, "No se pudo exportar", str(exc))
+                return
+            sheets.append({
+                "name": "Descompuestos", "rows": rows, "header": True,
+                "number_formats": {5: 4, 6: 2, 7: 2},
+            })
+        elif report == "Materiales":
+            try:
+                _auxiliaries, materials = _collect_report_resources(self)
+            except (ImportError, OSError, ValueError) as exc:
+                QMessageBox.critical(self, "No se pudo exportar", str(exc))
+                return
+            rows = [["Código", "Cantidad", "Ud", "Resumen", "Precio/ud.", "Importe"]]
+            grouped = {}
+            for concept, quantity, price in materials.values():
+                prefix = concept.code[:3]
+                if prefix not in grouped:
+                    grouped[prefix] = [Decimal(0), []]
+                amount = money(quantity * Decimal(str(price)))
+                grouped[prefix][0] += amount
+                grouped[prefix][1].append([
+                    concept.code, quantity, concept.unit, concept.summary, price, amount,
+                ])
+            total = Decimal(0)
+            for prefix, (subtotal, entries) in grouped.items():
+                rows.extend(entries)
+                rows.append(["", None, "", f"Grupo {prefix}", None, subtotal])
+                total += subtotal
+            rows.append(["", None, "", "TOTAL", None, total])
+            sheets.append({
+                "name": "Materiales", "rows": rows, "header": True,
+                "number_formats": {1: 3, 4: 2, 5: 2},
+            })
+        elif report == "Precios Auxiliares":
+            try:
+                auxiliaries, _materials = _collect_report_resources(self)
+            except (ImportError, OSError, ValueError) as exc:
+                QMessageBox.critical(self, "No se pudo exportar", str(exc))
+                return
+            rows = [[
+                "Auxiliar", "Recurso", "Tipo", "Ud", "Resumen",
+                "Rendimiento", "Precio", "Importe",
+            ]]
+            for concept, price, components in auxiliaries.values():
+                if not components:
+                    rows.append([concept.code, "", "", concept.unit, concept.summary, None, None, price])
+                for child, quantity, child_price in components:
+                    child_type = {"1": "MO", "2": "MAQ", "3": "MAT"}.get(
+                        child.ctype, "AUX",
+                    )
+                    rows.append([
+                        concept.code, child.code, child_type, child.unit, child.summary,
+                        quantity, child_price,
+                        round_half_up(Decimal(str(quantity)) * Decimal(str(child_price))),
+                    ])
+                rows.append([concept.code, "", "", "", "COSTE UNITARIO TOTAL", None, None, price])
+            sheets.append({
+                "name": "Precios auxiliares", "rows": rows, "header": True,
+                "number_formats": {5: 4, 6: 2, 7: 2},
+            })
+        elif report == "Presupuesto resumen":
+            pem = sum((money(item.import_total) for item in self.budget_items), Decimal(0))
+            rows = [["Capítulo", "Resumen", "Importe", "%"]]
+            for code, items in groups:
+                amount = sum((money(item.import_total) for item in items), Decimal(0))
+                percent = amount * 100 / pem if pem else Decimal(0)
+                rows.append([format_chapter_code(code), self._chapter_title(code), amount, percent])
+            totals = budget_totals(float(pem), self.report_settings)
+            rows.extend([
+                ["", "PRESUPUESTO DE EJECUCIÓN MATERIAL", totals["pem"], None],
+                ["", f"{self.report_settings.general_expenses:g} % Gastos generales", totals["general_expenses"], None],
+                ["", f"{self.report_settings.industrial_profit:g} % Beneficio industrial", totals["industrial_profit"], None],
+                ["", "Suma", totals["additions"], None],
+                ["", "PRESUPUESTO BASE DE LICITACIÓN SIN IVA", totals["taxable"], None],
+                ["", f"{self.report_settings.vat:g} % IVA", totals["vat"], None],
+                ["", "PRESUPUESTO BASE DE LICITACIÓN", totals["total"], None],
+            ])
+            sheets.append({
+                "name": "Presupuesto resumen", "rows": rows, "header": True,
+                "number_formats": {2: 2, 3: 2},
+            })
+        else:
+            price_one = [["Capítulo", "Código", "Ud", "Resumen", "Precio unitario", "Precio en letras"]]
+            price_two = [["Capítulo", "Partida", "Código recurso", "Tipo", "Ud", "Resumen", "Rendimiento", "Precio", "Importe"]]
+            try:
+                for code, items in groups:
+                    chapter_label = " — ".join(filter(None, (
+                        format_chapter_code(code), self._chapter_title(code),
+                    )))
+                    for item in items:
+                        price_one.append([
+                            chapter_label, item.code, item.unit, item.summary, item.unit_price,
+                            amount_in_words(
+                                item.unit_price, self.report_settings.currency,
+                                self.report_settings.custom_currency,
+                            ),
+                        ])
+                        components = self._report_components(item)
+                        if not components:
+                            price_two.append([
+                                chapter_label, item.code, "", "", item.unit, item.summary,
+                                None, item.unit_price, item.unit_price,
+                            ])
+                        for concept, quantity, price in components:
+                            kind = self._budget_concept_type(item, concept.code)
+                            type_label = {"1": "Mano de obra", "2": "Maquinaria", "3": "Materiales"}.get(
+                                kind, "Resto de obra y costes complementarios",
+                            )
+                            price_two.append([
+                                chapter_label, item.code, concept.code, type_label, concept.unit,
+                                concept.summary, quantity, price,
+                                round_half_up(Decimal(str(quantity)) * Decimal(str(price))),
+                            ])
+            except (ImportError, OSError, ValueError) as exc:
+                QMessageBox.critical(self, "No se pudo exportar", str(exc))
+                return
+            sheets.extend([
+                {
+                    "name": "Precios 1", "rows": price_one, "header": True,
+                    "number_formats": {4: 2},
+                },
+                {
+                    "name": "Precios 2", "rows": price_two, "header": True,
+                    "number_formats": {6: 4, 7: 2, 8: 2},
+                },
+            ])
+
+        try:
+            write_ods(Path(path), sheets)
+        except (ImportError, OSError, ValueError) as exc:
+            QMessageBox.critical(self, "No se pudo exportar", str(exc))
+            return
+        self._set_status(f"{report} exportado a {path}")
 
     def generate_report(self, report: str) -> None:
         """Genera uno de los informes PDF u ODT disponibles."""

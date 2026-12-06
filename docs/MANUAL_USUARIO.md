@@ -819,7 +819,10 @@ el programa intenta abrirlo con la aplicación asociada. Si no puede abrirlo,
 indica dónde ha quedado guardado.
 
 Desde **Archivo → Exportar** puedes guardar el presupuesto, los recursos y los
-descompuestos en hojas ODS editables, y las mediciones en CSV.
+descompuestos en hojas ODS editables, y las mediciones en CSV. **Exportar informe
+económico a ODS…** permite elegir cualquiera de los informes económicos
+(mediciones, cuadros de precios, materiales, precios auxiliares y presupuestos)
+y guardarlo como hoja de cálculo editable.
 
 Los informes no inventan precios ausentes. Si falta un recurso, carga su base de
 referencia o completa los precios necesarios antes de volver a generarlo.
