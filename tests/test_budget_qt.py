@@ -575,28 +575,36 @@ class BudgetQtWindowTests(unittest.TestCase):
                 reopened.close()
             self.application.processEvents()
 
-    def test_file_menu_contains_all_original_actions_and_both_recent_histories(self) -> None:
-        """La opción Archivo conserva todas las acciones de la ventana anterior."""
+    def test_file_menu_orders_project_actions_before_import_and_export(self) -> None:
+        """El menú Archivo agrupa las acciones por operación."""
         with tempfile.TemporaryDirectory() as directory, patch(
             "budget_qt_window.user_data_directory", return_value=Path(directory)
         ):
             window = BudgetMainWindow()
             file_menu = window.menuBar().actions()[0].menu()
-            labels = [action.text() for action in file_menu.actions()]
-            for expected in (
-                "Nuevo proyecto",
-                "Importar presupuesto BC3…",
-                "Añadir base de referencia BCCA…",
-                "Quitar base de referencia…",
-                "Abrir proyecto colaborativo…",
-                "Importar proyecto JSON…",
-                "Guardar",
-                "Guardar como proyecto colaborativo…",
-                "Configuración…",
-                "Recientes",
-                "Bases de referencia recientes",
-            ):
-                self.assertIn(expected, labels)
+            labels = [
+                action.text()
+                for action in file_menu.actions()
+                if not action.isSeparator()
+            ]
+            self.assertEqual(
+                labels,
+                [
+                    "Nuevo proyecto",
+                    "Abrir proyecto JSON…",
+                    "Abrir proyecto colaborativo…",
+                    "Recientes",
+                    "Guardar",
+                    "Guardar como proyecto colaborativo…",
+                    "Importar presupuesto BC3…",
+                    "Añadir base de referencia BCCA…",
+                    "Quitar base de referencia…",
+                    "Bases de referencia recientes",
+                    "Exportar",
+                    "Recuperar copia de seguridad…",
+                    "Configuración…",
+                ],
+            )
             window.close()
             self.application.processEvents()
 

@@ -583,20 +583,14 @@ class BudgetMainWindow(QMainWindow):
         self._file_menu = file_menu = QMenu("Archivo", menu)
         menu.addMenu(file_menu)
         self.recent_menu = QMenu("Recientes", file_menu)
-        file_menu.addMenu(self.recent_menu)
         self.recent_reference_menu = QMenu("Bases de referencia recientes", file_menu)
-        file_menu.addMenu(self.recent_reference_menu)
         self._refresh_recent_menu()
         self._refresh_recent_reference_menu()
-        file_menu.addSeparator()
         file_menu.addAction(self._action("Nuevo proyecto", self.new_project, "Ctrl+N"))
         file_menu.addSeparator()
-        file_menu.addAction(self._action("Importar presupuesto BC3…", self.import_budget))
-        file_menu.addAction(self._action("Añadir base de referencia BCCA…", self.load_references))
         file_menu.addAction(
-            self._action("Quitar base de referencia…", self.remove_reference_bases)
+            self._action("Abrir proyecto JSON…", self.open_project)
         )
-        file_menu.addSeparator()
         file_menu.addAction(
             self._action(
                 "Abrir proyecto colaborativo…",
@@ -604,18 +598,22 @@ class BudgetMainWindow(QMainWindow):
                 "Ctrl+O",
             )
         )
-        file_menu.addAction(
-            self._action("Importar proyecto JSON…", self.open_project)
-        )
-        file_menu.addAction(
-            self._action("Recuperar copia de seguridad…", self.recover_project_backup)
-        )
+        file_menu.addMenu(self.recent_menu)
+        file_menu.addSeparator()
         self._file_save_action = self._action("Guardar", self.save_project, "Ctrl+S")
         self._file_save_as_action = self._action(
             "Guardar como proyecto colaborativo…", self.save_project_as
         )
         file_menu.addAction(self._file_save_action)
         file_menu.addAction(self._file_save_as_action)
+        file_menu.addSeparator()
+        file_menu.addAction(self._action("Importar presupuesto BC3…", self.import_budget))
+        file_menu.addAction(self._action("Añadir base de referencia BCCA…", self.load_references))
+        file_menu.addAction(
+            self._action("Quitar base de referencia…", self.remove_reference_bases)
+        )
+        file_menu.addMenu(self.recent_reference_menu)
+        file_menu.addSeparator()
         self._export_menu = export_menu = QMenu("Exportar", file_menu)
         file_menu.addMenu(export_menu)
         export_menu.addAction("Exportar presupuesto a BC3…", self.export_budget_bc3)
@@ -626,6 +624,10 @@ class BudgetMainWindow(QMainWindow):
         export_menu.addAction(
             "Exportar informe económico a CSV…",
             self.export_economic_report_csv,
+        )
+        file_menu.addSeparator()
+        file_menu.addAction(
+            self._action("Recuperar copia de seguridad…", self.recover_project_backup)
         )
         file_menu.addSeparator()
         self._file_settings_action = self._action("Configuración…", self.open_report_settings)
