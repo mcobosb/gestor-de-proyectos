@@ -176,8 +176,8 @@ foreach ($tool in Get-ChildItem $toolsSource -Filter "*.py" -Recurse -File) {
     --windows-icon-from-ico=iconos\logo.ico `
     --company-name="Manuel Cobos Budia" `
     --product-name="Gestor de Proyectos" `
-    --file-version=2.4.1 `
-    --product-version=2.4.1 `
+    --file-version=2.4.3 `
+    --product-version=2.4.3 `
     --file-description="Gestión de presupuestos, planificación y certificaciones" `
     --output-dir=$nuitkaOutput `
     --output-filename=GestorDeProyectos.exe `
@@ -288,4 +288,4 @@ if ($LASTEXITCODE -ne 0) {
     throw "La creación del instalador con Inno Setup ha fallado."
 }
 
-Write-Host "Instalador creado en dist\GestorDeProyectos-Setup-2.4.1.exe"
+Write-Host "Instalador creado en dist\GestorDeProyectos-Setup-2.4.3.exe"

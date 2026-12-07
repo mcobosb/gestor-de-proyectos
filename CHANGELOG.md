@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.3 — 2026-12-07
+
+- **Distribución.** Actualizadas las versiones de la aplicación y del instalador.
+
 ## 2.4.2 — 2026-12-07
 
 - **Menú Archivo.** Reordenadas las opciones por tipo de operación y renombrada

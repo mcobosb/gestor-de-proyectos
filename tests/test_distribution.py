@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication
 
 from app_paths import user_data_directory
 from bc3_gui import Bc3Dataset, find_bc3_files, main
+from budget_config import APPLICATION_RELEASE_DATE, APPLICATION_VERSION
 from budget_qt_window import BudgetMainWindow
 
 
@@ -38,6 +39,18 @@ class DistributionTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         """Crea la aplicación PySide necesaria para verificar el arranque actual."""
         cls.application = QApplication.instance() or QApplication([])
+
+    def test_release_metadata_matches_latest_changelog_and_installer(self):
+        """Mantiene sincronizados la última publicación y los metadatos de distribución."""
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        latest_release = next(line for line in changelog.splitlines() if line.startswith("## "))
+        self.assertEqual(latest_release, f"## {APPLICATION_VERSION} — {APPLICATION_RELEASE_DATE}")
+        build_script = (ROOT / "build_installer.ps1").read_text(encoding="utf-8")
+        self.assertIn(f"--file-version={APPLICATION_VERSION} `", build_script)
+        self.assertIn(f"--product-version={APPLICATION_VERSION} `", build_script)
+        self.assertIn(f"GestorDeProyectos-Setup-{APPLICATION_VERSION}.exe", build_script)
+        installer = (ROOT / "installer" / "GestorDeProyectos.iss").read_text(encoding="utf-8-sig")
+        self.assertIn(f'#define AppVersion "{APPLICATION_VERSION}"', installer)
 
     def test_budget_fixture_contains_only_synthetic_records(self):
         """Impide incorporar campos libres o metadatos privados en el BC3 de prueba."""

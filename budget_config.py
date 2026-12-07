@@ -5,8 +5,8 @@ from datetime import date
 
 
 APPLICATION_NAME = "Gestor de Proyectos"
-APPLICATION_VERSION = "2.4.1"
-APPLICATION_RELEASE_DATE = date(2026, 12, 4)
+APPLICATION_VERSION = "2.4.3"
+APPLICATION_RELEASE_DATE = date(2026, 12, 7)
 REPOSITORY_URL = "https://github.com/mcobosb/gestor-de-proyectos"
 BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/mcobosb"
 REFERENCE_PRICE_DATABASES = (

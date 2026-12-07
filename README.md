@@ -4,6 +4,10 @@ Aplicación de escritorio para Windows que reúne el presupuesto, la documentaci
 
 [Descargas](https://github.com/mcobosb/gestor-de-proyectos/releases) · [Manual de usuario](docs/MANUAL_USUARIO.md) · [Guía detallada](docs/GUIA_DETALLADA.md) · [Historial de cambios](CHANGELOG.md)
 
+## Release v2.4.3
+
+- **Distribución:** actualizados la aplicación y el instalador de Windows a 2.4.3.
+
 ## Release v2.4.2
 
 - **Archivo:** menú reorganizado por tipo de operación; los proyectos JSON
