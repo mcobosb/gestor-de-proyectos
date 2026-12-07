@@ -1,6 +1,6 @@
 # Manual de usuario
 
-## Gestor de Proyectos (v2.4.1)
+## Gestor de Proyectos (v2.4.2)
 
 Herramienta para preparar presupuestos, mediciones, planificación de obra y
 certificaciones. Los ejemplos de rutas de este manual son ficticios.
@@ -427,7 +427,8 @@ ni archivos de ejemplo de su carpeta. Las bases de referencia se abren por separ
 
 - **Archivo → Nuevo proyecto**: introduce un nombre y comienza un presupuesto vacío.
 - **Archivo → Importar presupuesto BC3…**: selecciona un BC3 de trabajo.
-- **Archivo → Abrir proyecto (JSON)…**: recupera un proyecto guardado.
+- **Archivo → Abrir proyecto JSON…**: abre un proyecto JSON guardado.
+- **Archivo → Abrir proyecto colaborativo…**: abre una carpeta de proyecto compartido.
 - **Archivo → Recuperar copia de seguridad…**: abre una copia como proyecto
   nuevo, sin sobrescribir el original.
 - En **Archivo → Recientes** aparecen hasta cinco rutas utilizadas anteriormente.
@@ -740,7 +741,7 @@ esa será la ubicación utilizada por **Guardar** y **Ctrl+S**. Cancelar el sele
 no cambia el proyecto ni su ruta.
 La carpeta conserva por separado partidas, capítulos, planificación,
 certificaciones y configuración de informes. Los JSON históricos siguen
-abriéndose con **Importar proyecto JSON…**.
+abriéndose con **Abrir proyecto JSON…**.
 Al abrir un proyecto válido se genera una copia ZIP comprimida junto al archivo
 o carpeta del proyecto. En los guardados posteriores se crea otra si el
 contenido cambió y han pasado 15 minutos desde la última; se conservan las 20

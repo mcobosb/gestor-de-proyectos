@@ -4,6 +4,13 @@ Aplicación de escritorio para Windows que permite trabajar con presupuestos
 FIEBDC-3 (BC3), editar mediciones y descomposiciones, planificar obras y gestionar
 certificaciones mensuales.
 
+## Versión 2.4.2 — 07/12/2026
+
+El menú **Archivo** agrupa las acciones por operación. Los proyectos JSON se
+abren desde **Abrir proyecto JSON…**, antes de la opción de proyectos colaborativos.
+
+Consulta el [historial de cambios](../CHANGELOG.md#242--2026-12-07).
+
 ## Versión 2.4.1 — 04/12/2026
 
 El panel de bases de referencia se puede separar y destaca los subcapítulos sin
@@ -605,7 +612,7 @@ Esperamos que os sea muy útil. ¡Esto es solo el comienzo!
 ## Instalación y arranque
 
 En Windows se puede crear e instalar una versión compilada con Nuitka. Una vez
-generado, el instalador `GestorDeProyectos-Setup-2.4.1.exe` no requiere Python.
+generado, el instalador `GestorDeProyectos-Setup-2.4.2.exe` no requiere Python.
 Incluye los componentes necesarios, pero no los archivos fuente `.py`. La
 compilación Nuitka dificulta recuperar el código, aunque no puede impedir
 completamente la ingeniería inversa.
@@ -1006,8 +1013,8 @@ aplicación como sustituto. La plantilla y el logo no están incluidos en el
 repositorio.
 
 La aplicación arranca siempre vacía, aunque haya BC3 o proyectos JSON en su
-carpeta. Abre un proyecto desde **Archivo → Recientes** o **Abrir proyecto (JSON)**,
-o utiliza **Importar presupuesto BC3**. Las bases se añaden mediante
+carpeta. Abre un proyecto desde **Archivo → Recientes** o **Abrir proyecto JSON…**,
+o utiliza **Importar presupuesto BC3…**. Las bases se añaden mediante
 **Archivo → Añadir base de referencia BCCA**. El historial y la configuración
 guardada se conservan, pero no se abre ningún proyecto automáticamente.
 
@@ -1058,7 +1065,7 @@ El script exige los recursos indicados en su lista de comprobación, incluidos
 estos dos archivos no están versionados y deben aportarse antes de compilar.
 El instalador no incluye plantillas; cada usuario puede seleccionarlas después.
 
-El instalador generado aparece en `dist\GestorDeProyectos-Setup-2.4.1.exe`.
+El instalador generado aparece en `dist\GestorDeProyectos-Setup-2.4.2.exe`.
 Permite instalar los módulos opcionales ofrecidos o una selección personalizada.
 El programa base incluye Motor BIM, Estructura documental y los catálogos de
 **Consultas**. Aseguramiento de la calidad se incluye en la instalación

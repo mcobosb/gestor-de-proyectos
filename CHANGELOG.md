@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.2 — 2026-12-07
+
+- **Menú Archivo.** Reordenadas las opciones por tipo de operación y renombrada
+  la apertura de proyectos JSON como «Abrir proyecto JSON…», antes de la opción
+  para abrir proyectos colaborativos.
+
 ## 2.4.1 — 2026-12-04
 
 - **Bases de referencia.** El panel puede separarse en una ventana independiente
