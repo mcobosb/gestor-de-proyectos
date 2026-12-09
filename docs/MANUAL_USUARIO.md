@@ -833,6 +833,11 @@ indica dónde ha quedado guardado.
 Desde **Archivo → Exportar** puedes guardar el presupuesto en BC3 o elegir
 **Exportar informe económico a ODS…** o **a CSV…**. Estas dos opciones abren
 un selector con los informes económicos y recursos disponibles.
+Los ODS incluyen cabeceras, anchos de columna y bandas de color suaves; en
+los informes detallados los capítulos se muestran como separadores en lugar de
+repetirse en cada fila. En los bloques de mediciones y descomposiciones, los
+códigos y las descripciones de partida se escriben solo al comienzo de cada
+bloque. Las cifras siguen siendo celdas numéricas editables.
 Los CSV usan punto y coma y UTF-8;
 si un informe contiene varias hojas, se incluyen consecutivamente, con una
 columna «Hoja» que identifica sus filas y una cabecera para cada hoja.

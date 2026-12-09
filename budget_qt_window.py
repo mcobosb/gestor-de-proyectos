@@ -4461,6 +4461,7 @@ class BudgetMainWindow(QMainWindow):
                         ],
                     ],
                     "header": True,
+                    "chapter_columns": (0,),
                     "number_formats": {4: 4, 5: 2, 6: 2},
                 },
                 {
@@ -4477,6 +4478,12 @@ class BudgetMainWindow(QMainWindow):
                         ],
                     ],
                     "header": True,
+                    "band_column": 0,
+                    "row_groups": [
+                        index for index, item in enumerate(self.budget_items)
+                        for _line in item.measurement_lines
+                    ],
+                    "repeat_columns": (0,),
                     "number_formats": {2: 4, 3: 4, 4: 4, 5: 4, 6: 4, 7: 4},
                 },
             ])
@@ -4583,9 +4590,10 @@ class BudgetMainWindow(QMainWindow):
             ]
         )
         rows = [headers]
+        row_groups = []
         grouped = {}
         try:
-            for item in self.budget_items:
+            for item_index, item in enumerate(self.budget_items):
                 for concept, quantity, price in self._report_components(item):
                     kind = self._budget_concept_type(item, concept.code)
                     type_label = {
@@ -4613,6 +4621,7 @@ class BudgetMainWindow(QMainWindow):
                             ),
                             item.source,
                         ))
+                        row_groups.append(item_index)
             if resources:
                 rows.extend((*key, float(value)) for key, value in grouped.items())
             self._write_spreadsheet(
@@ -4621,6 +4630,9 @@ class BudgetMainWindow(QMainWindow):
                     "name": report,
                     "rows": rows,
                     "header": True,
+                    "band_column": None if resources else 0,
+                    "row_groups": None if resources else row_groups,
+                    "repeat_columns": () if resources else (0,),
                     "number_formats": (
                         {4: 2, 6: 4} if resources else {5: 4, 6: 2, 7: 2}
                     ),
@@ -4689,22 +4701,29 @@ class BudgetMainWindow(QMainWindow):
                 "Capítulo", "Nombre capítulo", "Código", "Partida", "Ud",
                 "Comentario", "Uds", "Longitud", "Anchura", "Altura", "K", "Parcial",
             ]]
-            for item in self.budget_items:
+            row_groups = []
+            for item_index, item in enumerate(self.budget_items):
                 for line in item.measurement_lines:
                     rows.append([
                         format_chapter_code(item.chapter), self._chapter_title(item.chapter),
                         item.code, item.summary, item.unit, line.comment, line.units,
                         line.length, line.width, line.height, line.k, line.partial,
                     ])
+                    row_groups.append(item_index)
                 rows.append([
                     format_chapter_code(item.chapter), self._chapter_title(item.chapter),
                     item.code, item.summary, item.unit, "MEDICIÓN TOTAL",
                     None, None, None, None, None, item.measurement,
                 ])
+                row_groups.append(item_index)
             sheets.append({
                 "name": "Mediciones",
                 "rows": rows,
                 "header": True,
+                "chapter_columns": (0, 1),
+                "band_column": 2,
+                "row_groups": row_groups,
+                "repeat_columns": (2, 3, 4),
                 "number_formats": {6: 4, 7: 4, 8: 4, 9: 4, 10: 4, 11: 4},
             })
         elif report == "Presupuesto mediciones":
@@ -4723,6 +4742,7 @@ class BudgetMainWindow(QMainWindow):
                         ],
                     ],
                     "header": True,
+                    "chapter_columns": (0,),
                     "number_formats": {4: 4, 5: 2, 6: 2},
                 },
                 {
@@ -4739,6 +4759,12 @@ class BudgetMainWindow(QMainWindow):
                         ],
                     ],
                     "header": True,
+                    "band_column": 0,
+                    "row_groups": [
+                        index for index, item in enumerate(self.budget_items)
+                        for _line in item.measurement_lines
+                    ],
+                    "repeat_columns": (0,),
                     "number_formats": {2: 4, 3: 4, 4: 4, 5: 4, 6: 4, 7: 4},
                 },
             ])
@@ -4747,8 +4773,9 @@ class BudgetMainWindow(QMainWindow):
                 "Partida", "Recurso", "Tipo", "Ud", "Resumen",
                 "Rendimiento", "Precio", "Importe", "Fuente",
             ]]
+            row_groups = []
             try:
-                for item in self.budget_items:
+                for item_index, item in enumerate(self.budget_items):
                     for concept, quantity, price in self._report_components(item):
                         kind = self._budget_concept_type(item, concept.code)
                         type_label = {"%": "%", "1": "MO", "2": "MAQ", "3": "MAT"}.get(kind, "AUX")
@@ -4757,11 +4784,15 @@ class BudgetMainWindow(QMainWindow):
                             quantity, price, round_half_up(Decimal(str(quantity)) * Decimal(str(price))),
                             item.source,
                         ])
+                        row_groups.append(item_index)
             except (ImportError, OSError, ValueError) as exc:
                 QMessageBox.critical(self, "No se pudo exportar", str(exc))
                 return
             sheets.append({
                 "name": "Descompuestos", "rows": rows, "header": True,
+                "band_column": 0,
+                "row_groups": row_groups,
+                "repeat_columns": (0,),
                 "number_formats": {5: 4, 6: 2, 7: 2},
             })
         elif report == "Materiales":
@@ -4801,9 +4832,11 @@ class BudgetMainWindow(QMainWindow):
                 "Auxiliar", "Recurso", "Tipo", "Ud", "Resumen",
                 "Rendimiento", "Precio", "Importe",
             ]]
-            for concept, price, components in auxiliaries.values():
+            row_groups = []
+            for item_index, (concept, price, components) in enumerate(auxiliaries.values()):
                 if not components:
                     rows.append([concept.code, "", "", concept.unit, concept.summary, None, None, price])
+                    row_groups.append(item_index)
                 for child, quantity, child_price in components:
                     child_type = {"1": "MO", "2": "MAQ", "3": "MAT"}.get(
                         child.ctype, "AUX",
@@ -4813,9 +4846,14 @@ class BudgetMainWindow(QMainWindow):
                         quantity, child_price,
                         round_half_up(Decimal(str(quantity)) * Decimal(str(child_price))),
                     ])
+                    row_groups.append(item_index)
                 rows.append([concept.code, "", "", "", "COSTE UNITARIO TOTAL", None, None, price])
+                row_groups.append(item_index)
             sheets.append({
                 "name": "Precios auxiliares", "rows": rows, "header": True,
+                "band_column": 0,
+                "row_groups": row_groups,
+                "repeat_columns": (0,),
                 "number_formats": {5: 4, 6: 2, 7: 2},
             })
         elif report == "Presupuesto resumen":
@@ -4842,6 +4880,8 @@ class BudgetMainWindow(QMainWindow):
         else:
             price_one = [["Capítulo", "Código", "Ud", "Resumen", "Precio unitario", "Precio en letras"]]
             price_two = [["Capítulo", "Partida", "Código recurso", "Tipo", "Ud", "Resumen", "Rendimiento", "Precio", "Importe"]]
+            row_groups = []
+            item_index = 0
             try:
                 for code, items in groups:
                     chapter_label = " — ".join(filter(None, (
@@ -4861,6 +4901,7 @@ class BudgetMainWindow(QMainWindow):
                                 chapter_label, item.code, "", "", item.unit, item.summary,
                                 None, item.unit_price, item.unit_price,
                             ])
+                            row_groups.append(item_index)
                         for concept, quantity, price in components:
                             kind = self._budget_concept_type(item, concept.code)
                             type_label = {"1": "Mano de obra", "2": "Maquinaria", "3": "Materiales"}.get(
@@ -4871,16 +4912,23 @@ class BudgetMainWindow(QMainWindow):
                                 concept.summary, quantity, price,
                                 round_half_up(Decimal(str(quantity)) * Decimal(str(price))),
                             ])
+                            row_groups.append(item_index)
+                        item_index += 1
             except (ImportError, OSError, ValueError) as exc:
                 QMessageBox.critical(self, "No se pudo exportar", str(exc))
                 return
             sheets.extend([
                 {
                     "name": "Precios 1", "rows": price_one, "header": True,
+                    "chapter_columns": (0,),
                     "number_formats": {4: 2},
                 },
                 {
                     "name": "Precios 2", "rows": price_two, "header": True,
+                    "chapter_columns": (0,),
+                    "band_column": 1,
+                    "row_groups": row_groups,
+                    "repeat_columns": (1,),
                     "number_formats": {6: 4, 7: 2, 8: 2},
                 },
             ])

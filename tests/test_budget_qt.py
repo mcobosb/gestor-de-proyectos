@@ -3269,13 +3269,111 @@ class BudgetQtWindowTests(unittest.TestCase):
                             rows = tables[0].getElementsByType(TableRow)
                             values = [
                                 cell.getAttribute("value")
-                                for cell in rows[1].getElementsByType(TableCell)
+                                for cell in rows[2].getElementsByType(TableCell)
                             ]
                             self.assertEqual(values[-1], "6.0")
             finally:
                 window.close()
                 window.deleteLater()
                 QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+    def test_ods_groups_chapters_and_bands_measurements_by_item(self) -> None:
+        """Agrupa capítulos sin repetirlos y conserva valores y bandas por partida."""
+        from odf.opendocument import load
+        from odf.table import Table, TableCell, TableRow
+        from odf.teletype import extractText
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory)
+        ):
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            first = ProjectItem("P1", "01#", "m", "Primera", 6, 10)
+            first.measurement_lines = [
+                MeasurementLine(comment="A", units=1, length=2),
+                MeasurementLine(comment="B", units=1, length=4),
+            ]
+            first.decomposition = [("R1", 1), ("R2", 2)]
+            first.component_concepts = {
+                "R1": Concept("R1", "ud", "Recurso 1", 2, "3"),
+                "R2": Concept("R2", "ud", "Recurso 2", 4, "3"),
+            }
+            second = ProjectItem("P2", "01#", "ud", "Segunda", 1, 5)
+            third = ProjectItem("P1", "02#", "ud", "Tercera", 1, 7)
+            third.measurement_lines = [MeasurementLine(comment="C", units=1)]
+            fourth = ProjectItem("P1", "02#", "ud", "Tercera", 1, 7)
+            fourth.measurement_lines = [MeasurementLine(comment="D", units=1)]
+            window.budget_items = [first, second, third, fourth]
+            window.chapter_titles = {"01#": "Movimiento", "02#": "Acabados"}
+            target = Path(directory) / "mediciones.ods"
+            with (
+                patch.object(window, "_document_export_initial_path", return_value=target),
+                patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+            ):
+                window.export_economic_report_ods("Mediciones")
+            table = load(str(target)).spreadsheet.getElementsByType(Table)[0]
+            rows = [row.getElementsByType(TableCell) for row in table.getElementsByType(TableRow)]
+            text = [[extractText(cell) for cell in row] for row in rows]
+            self.assertEqual(text[0][:3], ["Código", "Partida", "Ud"])
+            self.assertEqual(text[1], ["CAP. 01 — Movimiento"])
+            self.assertEqual([row[0] for row in text[2:6]], ["P1", "", "", "P2"])
+            self.assertEqual([row[1:3] for row in text[2:5]], [["Primera", "m"], ["", ""], ["", ""]])
+            self.assertEqual(text[6], ["CAP. 02 — Acabados"])
+            self.assertEqual([row[0] for row in text[7:11]], ["P1", "", "P1", ""])
+            self.assertEqual(rows[2][-1].getAttribute("valuetype"), "float")
+            self.assertEqual(rows[2][-1].getAttribute("value"), "2.0")
+            first_styles = [row[0].getAttribute("stylename") for row in rows[2:5]]
+            self.assertEqual(len(set(first_styles)), 1)
+            self.assertNotEqual(first_styles[0], rows[5][0].getAttribute("stylename"))
+            self.assertNotEqual(rows[2][-1].getAttribute("stylename"), rows[5][-1].getAttribute("stylename"))
+            with (
+                patch.object(window, "_document_export_initial_path", return_value=target),
+                patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+            ):
+                window.export_economic_report_ods("Cuadro de precios 1 y 2 por capítulos")
+            price_table = load(str(target)).spreadsheet.getElementsByType(Table)[1]
+            price_rows = [row.getElementsByType(TableCell) for row in price_table.getElementsByType(TableRow)]
+            self.assertEqual([extractText(cell) for cell in price_rows[0]][:2], ["Partida", "Código recurso"])
+            self.assertEqual([extractText(price_rows[index][0]) for index in (2, 3, 4)], ["P1", "", "P2"])
+            self.assertEqual(price_rows[2][0].getAttribute("stylename"), price_rows[3][0].getAttribute("stylename"))
+            self.assertNotEqual(price_rows[3][0].getAttribute("stylename"), price_rows[4][0].getAttribute("stylename"))
+            for report in ("Descompuestos", "Presupuesto mediciones"):
+                with (
+                    self.subTest(report=report),
+                    patch.object(window, "_document_export_initial_path", return_value=target),
+                    patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+                ):
+                    window.export_economic_report_ods(report)
+                    tables = load(str(target)).spreadsheet.getElementsByType(Table)
+                    index = 1 if report == "Presupuesto mediciones" else 0
+                    report_rows = [row.getElementsByType(TableCell) for row in tables[index].getElementsByType(TableRow)]
+                    self.assertEqual([extractText(row[0]) for row in report_rows[1:3]], ["P1", ""])
+                    if report == "Presupuesto mediciones":
+                        self.assertEqual([extractText(row[0]) for row in report_rows[3:5]], ["P1", "P1"])
+            with (
+                patch.object(window, "_document_export_initial_path", return_value=target),
+                patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+            ):
+                window.export_economic_report_ods("Mediciones", "csv")
+            with target.open(encoding="utf-8-sig", newline="") as stream:
+                csv_rows = list(csv.reader(stream, delimiter=";"))
+            self.assertEqual([row[2] for row in csv_rows[1:4]], ["P1", "P1", "P1"])
+            auxiliary = Concept("A1", "ud", "Auxiliar", 10, "0")
+            child = Concept("R1", "ud", "Recurso", 2, "3")
+            auxiliaries = {
+                ("A1", 10): (auxiliary, 10, [(child, 1, 2), (child, 2, 2)]),
+                ("A1", 12): (auxiliary, 12, [(child, 1, 2)]),
+            }
+            with (
+                patch("budget_qt_window._collect_report_resources", return_value=(auxiliaries, {})),
+                patch.object(window, "_document_export_initial_path", return_value=target),
+                patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+            ):
+                window.export_economic_report_ods("Precios Auxiliares")
+            table = load(str(target)).spreadsheet.getElementsByType(Table)[0]
+            rows = [row.getElementsByType(TableCell) for row in table.getElementsByType(TableRow)]
+            self.assertEqual([extractText(row[0]) for row in rows[1:]], ["A1", "", "", "A1", ""])
+            self.assertEqual(extractText(rows[2][1]), "R1")
 
     def test_query_menu_entries_have_visible_search_icons_and_open_their_catalogues(self) -> None:
         """Conserva los buscadores locales y abre las consultas web."""
