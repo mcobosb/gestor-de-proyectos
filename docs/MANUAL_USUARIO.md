@@ -803,9 +803,11 @@ sigan editando partidas anteriores; puedes volver a abrirlas con el estado
 restaurado. Las preferencias globales (por ejemplo, idioma y configuración inicial
 para nuevos proyectos) y los informes exportados no forman parte del historial.
 
-Si tras trasladar el proyecto falta su BC3 de origen, puede abrirse el JSON,
-pero algunos informes de recursos necesitarán la base original o los precios
-guardados. Conserva los archivos asociados junto al proyecto.
+Las partidas importadas o copiadas conservan en el proyecto sus descompuestos,
+incluidos los auxiliares y recursos anidados, con sus precios y descripciones.
+Después de guardar, los informes no necesitan las bases de referencia ni el BC3
+de origen. Si falta algún recurso en la partida incorporada, el programa avisa
+al guardar para evitar un proyecto incompleto.
 
 ## 7. Generar presupuestos e informes
 

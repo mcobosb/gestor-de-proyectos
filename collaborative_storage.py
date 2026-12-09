@@ -529,6 +529,7 @@ class CollaborativeProjectStore:
             "format_version": FORMAT_VERSION,
             "title": payload["title"],
             "source_budget_bc3": payload["source_budget_bc3"],
+            "embedded_budget": payload["embedded_budget"],
             "report_settings": payload["report_settings"],
             "chapters": [
                 {"id": chapter_ids[code], "code": code}

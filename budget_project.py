@@ -65,6 +65,7 @@ def item_from_data(data: dict) -> ProjectItem:
             length=line.get("length"),
             width=line.get("width"),
             height=line.get("height"),
+            ltype=str(line.get("ltype", "")),
             k=float(line.get("k", 1.0)),
             ifc_global_id=str(line.get("ifc_global_id") or ""),
         )
@@ -174,6 +175,7 @@ def build_project_payload(state: Any) -> dict:
     )
     return {
         "format_version": 2,
+        "embedded_budget": getattr(getattr(state, "budget_dataset", None), "information_type", "") != "3",
         "title": state._project_title(),
         "source_budget_bc3": source,
         "chapters": {
@@ -190,11 +192,11 @@ def build_project_payload(state: Any) -> dict:
         "price_justification": state.price_justification_state,
         "quality_assurance": getattr(state, "quality_assurance_state", {}),
         "report_settings": state.report_settings.to_dict(),
-        "items": [_item_payload(item) for item in state.budget_items],
+        "items": [_item_payload(item, require_complete=True) for item in state.budget_items],
     }
 
 
-def _item_payload(item: ProjectItem) -> dict:
+def _item_payload(item: ProjectItem, *, require_complete: bool = False) -> dict:
     """Convierte una partida en su representación persistente."""
     return {
         "storage_id": item.storage_id,
@@ -224,7 +226,7 @@ def _item_payload(item: ProjectItem) -> dict:
                 "text": concept.text,
                 "children": concept.children,
             }
-            for code, concept in item.component_concepts.items()
+            for code, concept in item.snapshot_component_concepts(None, require_complete=require_complete).items()
         },
         "planned_amounts": item.planned_amounts,
         "certifications": item.certifications,
@@ -238,6 +240,7 @@ def _item_payload(item: ProjectItem) -> dict:
                 "length": line.length,
                 "width": line.width,
                 "height": line.height,
+                "ltype": line.ltype,
                 "k": line.k,
                 **({"ifc_global_id": line.ifc_global_id} if line.ifc_global_id else {}),
             }
@@ -288,24 +291,31 @@ def decode_project_payload(
                 f"El proyecto está asociado a '{declared_source}', "
                 f"no a '{source_budget_path.name}'."
             )
+    embedded_budget = payload.get("embedded_budget") is True
+    if embedded_budget:
+        budget_dataset = None
     if source_budget_path is None and payload.get("source_budget_bc3"):
         source_budget_path = Path(str(payload["source_budget_bc3"]))
         if not source_budget_path.is_absolute():
             source_budget_path = project_path.parent / source_budget_path
-        if source_budget_path.is_file():
-            budget_dataset = Bc3Dataset(source_budget_path)
-        else:
-            local_source = project_path.parent / source_budget_path.name
-            if local_source.is_file():
-                source_budget_path = local_source
-                budget_dataset = Bc3Dataset(local_source)
+        if not embedded_budget:
+            if source_budget_path.is_file():
+                budget_dataset = Bc3Dataset(source_budget_path)
             else:
-                missing_source = source_budget_path
+                local_source = project_path.parent / source_budget_path.name
+                if local_source.is_file():
+                    source_budget_path = local_source
+                    budget_dataset = Bc3Dataset(local_source)
+                else:
+                    missing_source = source_budget_path
     items: list[ProjectItem] = []
     for entry in payload["items"]:
         if not isinstance(entry, dict):
             raise ValueError("Hay una partida con datos no válidos.")
-        items.append(item_from_data(entry))
+        item = item_from_data(entry)
+        if embedded_budget:
+            item.snapshot_component_concepts(None, require_complete=True)
+        items.append(item)
     if budget_dataset is not None:
         hierarchy = {
             item.code: (item.chapter, item.subchapter)
@@ -432,13 +442,10 @@ def chapter_title_for(state: Any, chapter: str) -> str:
 def reference_base_for(state: Any, item: ProjectItem) -> Bc3Dataset | None:
     """Selecciona la base de referencia que corresponde a una partida."""
     reference_bases = getattr(state, "reference_bases", [])
-    for base in reference_bases:
-        if item.reference_base and base.path.stem == item.reference_base:
-            return base
-    for base in reference_bases:
-        if item.code in base.concepts:
-            return base
-    return reference_bases[0] if reference_bases else None
+    if item.reference_base:
+        return next((base for base in reference_bases if base.path.stem == item.reference_base), None)
+    matches = [base for base in reference_bases if item.code in base.concepts]
+    return matches[0] if len(matches) == 1 else None
 
 
 def component_dataset_for(state: Any, item: ProjectItem) -> Bc3Dataset | None:

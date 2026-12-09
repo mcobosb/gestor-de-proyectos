@@ -312,6 +312,37 @@ class ProjectItem:
         """Obtiene el precio editado de un componente o el precio de referencia dado."""
         return self.component_prices.get(code, default)
 
+    def snapshot_component_concepts(
+        self, dataset: Bc3Dataset | None, *, require_complete: bool = False,
+    ) -> dict[str, Concept]:
+        """Copia los recursos propios y sus descendientes sin depender de la base."""
+        concepts = {
+            code: replace(concept, children=list(concept.children))
+            for code, concept in self.component_concepts.items()
+        }
+        pending = [code for code, _ in self.decomposition]
+        visited: set[str] = set()
+        while pending:
+            code = pending.pop()
+            if code in visited:
+                continue
+            visited.add(code)
+            concept = concepts.get(code)
+            if concept is None and dataset is not None:
+                original = dataset.concepts.get(code)
+                if original is not None:
+                    concept = replace(original, children=list(original.children))
+                    concepts[code] = concept
+            if concept is None:
+                if require_complete:
+                    raise ValueError(
+                        f"La partida {self.code} tiene una descomposición incompleta: falta el recurso {code}. "
+                        "Corrige la descomposición o incorpora de nuevo la partida desde una base completa."
+                    )
+                continue
+            pending.extend(child for child, _ in concept.children)
+        return concepts
+
     def cost_components(
         self, dataset: Bc3Dataset | None, *, reconcile: bool = True, strict: bool = True,
     ) -> list[tuple[Concept, float, float]]:
@@ -508,23 +539,24 @@ class Bc3Dataset:
                 if child.ctype != "0" or not child.summary:
                     continue
                 measured = self.measurements.get((norm_code(chapter), code))
-                items.append(
-                    ProjectItem(
-                        code=code,
-                        chapter=root_chapter,
-                        unit=child.unit,
-                        summary=child.summary.upper(),
-                        measurement=measured.total if measured else decomposition_quantity,
-                        unit_price=child.price,
-                        rendimiento=self.calculate_rendimiento(code),
-                        source="BC3",
-                        text=child.text.upper(),
-                        measurement_detail=measured.detail if measured else "",
-                        measurement_lines=parse_measurement_lines(measured.detail if measured else ""),
-                        decomposition=list(child.children),
-                        subchapter=subchapter,
-                    )
+                item = ProjectItem(
+                    code=code,
+                    chapter=root_chapter,
+                    unit=child.unit,
+                    summary=child.summary.upper(),
+                    measurement=measured.total if measured else decomposition_quantity,
+                    unit_price=child.price,
+                    rendimiento=self.calculate_rendimiento(code),
+                    source="BC3",
+                    concept_type=child.ctype,
+                    text=child.text.upper(),
+                    measurement_detail=measured.detail if measured else "",
+                    measurement_lines=parse_measurement_lines(measured.detail if measured else ""),
+                    decomposition=list(child.children),
+                    subchapter=subchapter,
                 )
+                item.component_concepts = item.snapshot_component_concepts(self)
+                items.append(item)
 
         for chapter in self.root_codes:
             add_chapter(chapter, chapter)

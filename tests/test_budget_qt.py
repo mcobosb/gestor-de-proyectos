@@ -567,6 +567,7 @@ class BudgetQtWindowTests(unittest.TestCase):
                 self.assertEqual(window._read_report_settings().text_styles, {})
                 window.is_dirty = False
                 window.close()
+                source.unlink()
 
                 reopened = BudgetMainWindow()
                 self.assertEqual(reopened.report_settings.text_styles, {})
@@ -575,7 +576,7 @@ class BudgetQtWindowTests(unittest.TestCase):
                 )
                 self.assertEqual(reopened.report_settings.text_styles, styles)
                 self.assertEqual(len(reopened.budget_items), expected_items)
-                self.assertIsInstance(reopened.budget_dataset, Bc3Dataset)
+                self.assertIsNone(reopened.budget_dataset)
                 self.assertEqual(reopened.budget_items[0].__class__.__module__, "budget_core")
                 reopened.close()
             self.application.processEvents()
@@ -4155,6 +4156,8 @@ class BudgetQtWindowTests(unittest.TestCase):
                     source="BCCA", reference_base="base",
                     decomposition=[("MO", 2), ("%AUX", 0.05)],
                 )
+                item.component_concepts = item.snapshot_component_concepts(base)
+                other.component_concepts = other.snapshot_component_concepts(base)
                 other.set_indirect_costs(10)
                 window.budget_items = [item, other]
                 window.chapter_order = ["01#"]
@@ -4663,6 +4666,137 @@ class BudgetQtWindowTests(unittest.TestCase):
             self.assertEqual(window.budget_tree.topLevelItemCount(), 3)
             self.assertEqual(window.budget_tree.topLevelItem(2).text(0), "P1")
             self.assertEqual(window.budget_tree.topLevelItem(2).data(0, Qt.ItemDataRole.UserRole), "item")
+
+    def test_project_keeps_imported_and_reference_decompositions_without_sources(self) -> None:
+        """Conserva descompuestos anidados y títulos al retirar los BC3 originales."""
+        from budget_reports import _collect_report_resources
+        from tools.seguimiento.invoicing import budget_rows
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            root = Path(directory)
+            source = root / "origen.bc3"
+            source.write_text(
+                "~C|ROOT##||Obra|0||0|\n"
+                "~C|CAP#||Capítulo|0||0|\n"
+                "~C|SUB#||Subcapítulo|0||0|\n"
+                "~C|P1|m|Partida|12||0|\n"
+                "~C|AUX|ud|Auxiliar|6||0|\n"
+                "~C|MAT|kg|Material original|3||3|\n"
+                "~T|MAT|Descripción del material|\n"
+                "~D|ROOT##|CAP#\\1\\1\\|\n"
+                "~D|CAP#|SUB#\\1\\1\\|\n"
+                "~D|SUB#|P1\\1\\2\\|\n"
+                "~D|P1|AUX\\1\\2\\|\n"
+                "~D|AUX|MAT\\1\\2\\|\n",
+                encoding="cp1252",
+            )
+            dataset = Bc3Dataset(source)
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            self.addCleanup(setattr, window, "is_dirty", False)
+            window.budget_dataset = dataset
+            window.source_budget_path = source
+            window.reference_bases = [dataset]
+            window._add_reference_chapter(dataset, "CAP#")
+            copied = window.budget_items[0]
+            imported = dataset.to_project_items()[0]
+            imported.measurement_lines = [MeasurementLine(comment="Línea", units=2, ltype="0")]
+            window.budget_items.append(imported)
+            self.assertEqual(window.chapter_titles["SUB#"], "Subcapítulo")
+            self.assertEqual(set(copied.component_concepts), {"AUX", "MAT"})
+            self.assertEqual(set(imported.component_concepts), {"AUX", "MAT"})
+            dataset.concepts["MAT"].summary = "Modificado en la base"
+            self.assertEqual(copied.component_concepts["MAT"].summary, "Material original")
+            self.assertEqual(imported.component_concepts["MAT"].summary, "Material original")
+
+            target = root / "proyecto.json"
+            write_project(target, window._project_payload())
+            store = CollaborativeProjectStore.create_from_payload(
+                root / "colaborativo", window, ReportSettings(),
+            )
+            with patch("budget_project.Bc3Dataset", side_effect=AssertionError("No debe abrir el BC3")):
+                self.assertIsNone(read_project(target, ReportSettings()).budget_dataset)
+                self.assertIsNone(store.load().budget_dataset)
+            source.unlink()
+            window.budget_dataset = None
+            window.reference_bases = []
+            document = read_project(target, ReportSettings())
+            with patch.object(QMessageBox, "warning") as warning:
+                self.assertTrue(window._load_project_file(target))
+            warning.assert_not_called()
+            self.assertEqual(window._chapter_title("SUB#"), "Subcapítulo")
+            self.assertEqual(document.items[1].measurement_lines[0].ltype, "0")
+            self.assertEqual(window._report_components(document.items[0])[0][0].summary, "Auxiliar")
+            auxiliaries, materials = _collect_report_resources(window)
+            self.assertTrue(auxiliaries)
+            self.assertEqual([entry[0].summary for entry in materials.values()], ["Material original"])
+            rows, warnings = budget_rows(window)
+            self.assertFalse(warnings)
+            self.assertEqual({row.description for row in rows}, {"Material original"})
+            output = root / "exportado.bc3"
+            from budget_project import write_budget_bc3
+            write_budget_bc3(output, window)
+            exported = Bc3Dataset(output)
+            self.assertTrue(any(concept.summary == "Material original" for concept in exported.concepts.values()))
+            collaborative = store.load()
+            self.assertEqual(collaborative.chapter_titles["SUB#"], "Subcapítulo")
+            self.assertEqual(collaborative.items[0].component_concepts["MAT"].summary, "Material original")
+
+    def test_reference_copies_keep_distinct_resources_and_incomplete_saves_fail(self) -> None:
+        """Aísla recursos con el mismo código y rechaza descompuestos incompletos."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            root = Path(directory)
+            bases = []
+            for name, description, price in (("primera", "Material A", 3), ("segunda", "Material B", 7)):
+                path = root / f"{name}.bc3"
+                path.write_text(
+                    "~C|CAP#||Capítulo|0||0|\n"
+                    f"~C|P|ud|Partida|{price}||0|\n"
+                    f"~C|MAT|kg|{description}|{price}||3|\n"
+                    "~D|CAP#|P\\1\\1\\|\n"
+                    "~D|P|MAT\\1\\1\\|\n",
+                    encoding="cp1252",
+                )
+                bases.append(Bc3Dataset(path))
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            self.addCleanup(setattr, window, "is_dirty", False)
+            window.reference_bases = bases
+            items = []
+            for base in bases:
+                item = window._build_item_from_reference(base, "P")
+                assert item is not None
+                items.append(item)
+            window.budget_items = items
+            window.chapter_order = ["CAP#"]
+            window.chapter_titles = {"CAP#": "Capítulo"}
+            target = root / "proyecto.json"
+            write_project(target, window._project_payload())
+            window.reference_bases = [bases[1]]
+            restored = read_project(target, ReportSettings())
+            self.assertEqual(
+                [(window._report_components(item)[0][0].summary,
+                  window._report_components(item)[0][2]) for item in restored.items],
+                [("Material A", 3), ("Material B", 7)],
+            )
+            incomplete = restored.items[0]
+            incomplete.component_concepts.clear()
+            window.budget_items = [incomplete]
+            original = target.read_bytes()
+            with patch.object(QMessageBox, "critical") as error:
+                self.assertFalse(window._write_project_file(target))
+            self.assertIn("MAT", error.call_args.args[2])
+            self.assertEqual(target.read_bytes(), original)
+            damaged = json.loads(original)
+            damaged["items"][0]["component_concepts"].clear()
+            invalid = root / "incompleto.json"
+            write_project(invalid, damaged)
+            with self.assertRaisesRegex(ValueError, "MAT"):
+                read_project(invalid, ReportSettings())
 
     def test_move_budget_item_between_chapters_and_unassigned(self) -> None:
         """Cruza capítulos vacíos, conserva la selección y no pierde partidas libres."""

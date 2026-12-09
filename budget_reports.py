@@ -318,6 +318,7 @@ def _collect_report_resources(app, *, elementary: bool = False):
             auxiliary = ProjectItem(
                 concept.code, item.chapter, concept.unit, concept.summary,
                 unit_price=price, decomposition=list(concept.children),
+                component_concepts=item.component_concepts,
             )
             children = auxiliary.cost_components(dataset)
             key = (concept.code, price, tuple((c.code, q, p) for c, q, p in children))
@@ -339,9 +340,7 @@ def _collect_report_resources(app, *, elementary: bool = False):
                 walk(item, concept, Decimal(str(item.measurement)) * Decimal(str(quantity)),
                      price, kind=app._budget_concept_type(item, concept.code))
         else:
-            dataset = app._component_dataset(item)
-            concept = dataset.concepts.get(item.code) if dataset else None
-            concept = concept or Concept(
+            concept = Concept(
                 item.code, item.unit, item.summary, item.unit_price,
                 app._budget_concept_type(item), item.text,
             )

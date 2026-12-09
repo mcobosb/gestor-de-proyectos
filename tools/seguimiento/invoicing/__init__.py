@@ -300,10 +300,10 @@ def budget_rows(app: BudgetApp) -> tuple[list[CostRow], list[str]]:
             if concept.code in stack:
                 raise ValueError(f"Auxiliar circular: {concept.code}.")
             if concept.children:
-                if dataset is None:
-                    raise ValueError(f"Falta la base del auxiliar {concept.code}.")
                 for code, factor in concept.children:
-                    child = dataset.concepts.get(code)
+                    child = item.component_concepts.get(code)
+                    if child is None and dataset is not None:
+                        child = dataset.concepts.get(code)
                     if child is None:
                         raise ValueError(f"Falta el recurso {code}.")
                     walk(child, quantity * Decimal(str(factor)), child.price,

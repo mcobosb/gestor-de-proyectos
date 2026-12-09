@@ -1973,7 +1973,7 @@ class BudgetMainWindow(QMainWindow):
         if concept is None or concept.ctype != "0" or is_chapter_code(code):
             QMessageBox.warning(self, "Selección no válida", "Selecciona una partida.")
             return None
-        return ProjectItem(
+        item = ProjectItem(
             code=code,
             chapter=base.find_parent_chapter(code),
             unit=concept.unit,
@@ -1982,11 +1982,14 @@ class BudgetMainWindow(QMainWindow):
             unit_price=concept.price,
             rendimiento=base.calculate_rendimiento(code),
             source="BCCA",
+            concept_type=concept.ctype,
             reference_base=base.path.stem,
             text=concept.text,
             decomposition=list(concept.children),
             measurement_lines=[MeasurementLine(comment="Medición inicial", units=1.0)],
         )
+        item.component_concepts = item.snapshot_component_concepts(base)
+        return item
 
     def _add_reference_chapter(self, base: Bc3Dataset, code: str) -> None:
         """Añade todas las unidades de obra descendientes del capítulo."""
@@ -2005,6 +2008,9 @@ class BudgetMainWindow(QMainWindow):
                     continue
                 item = self._build_item_from_reference(base, child_code)
                 if item is not None:
+                    concept = base.concepts.get(chapter)
+                    if concept is not None:
+                        self.chapter_titles.setdefault(chapter, concept.summary)
                     item.chapter = code
                     item.subchapter = "" if chapter == code else chapter
                     item.measurement = 1.0
