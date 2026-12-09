@@ -32,6 +32,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from qt_localization import native_dialogs_on_windows
+
 from cpv_catalog import load_cpv_codes
 from localization import LANGUAGES
 from municipalities import load_municipalities, municipality_search_key
@@ -663,9 +665,10 @@ class SettingsDialog(QDialog):
 
     def _select_file(self, field: QLineEdit, title: str, file_filter: str) -> None:
         """Abre el selector de archivos y guarda la ruta seleccionada."""
-        path, _ = QFileDialog.getOpenFileName(
-            self, title, field.text().strip(), file_filter,
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getOpenFileName(
+                self, title, field.text().strip(), file_filter,
+            )
         if path:
             field.setText(path)
 

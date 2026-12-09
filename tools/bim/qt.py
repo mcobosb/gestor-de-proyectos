@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal, Slot
 from PySide6.QtWidgets import QFileDialog, QMainWindow, QMessageBox
 
+from qt_localization import native_dialogs_on_windows
+
 if TYPE_CHECKING:
     from .engine import BimModel
     from .scene import Scene
@@ -65,9 +67,10 @@ class BimController(QObject):
             self._window.statusBar().showMessage("Motor BIM: hay un IFC en proceso.")
             return
         initial = str(self.model.path.parent) if self.model is not None else ""
-        filename, _ = QFileDialog.getOpenFileName(
-            self._window, "Abrir archivo IFC", initial, "Modelos IFC (*.ifc)"
-        )
+        with native_dialogs_on_windows():
+            filename, _ = QFileDialog.getOpenFileName(
+                self._window, "Abrir archivo IFC", initial, "Modelos IFC (*.ifc)"
+            )
         if not filename:
             return
         self._loading = True

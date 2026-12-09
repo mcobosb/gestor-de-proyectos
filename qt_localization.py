@@ -1,6 +1,10 @@
 """Traducción de botones, acciones de barra y avisos en la interfaz Qt."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+import sys
+from typing import Iterator
+
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTranslator
 from PySide6.QtGui import QAction
 from pathlib import Path
@@ -10,6 +14,20 @@ from PySide6.QtWidgets import (
 )
 
 from localization import get_language, translate
+
+
+@contextmanager
+def native_dialogs_on_windows() -> Iterator[None]:
+    """Usa los selectores nativos de Windows durante una operación puntual."""
+    attribute = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
+    was_disabled = QApplication.testAttribute(attribute)
+    if sys.platform == "win32":
+        QApplication.setAttribute(attribute, False)
+    try:
+        yield
+    finally:
+        if sys.platform == "win32":
+            QApplication.setAttribute(attribute, was_disabled)
 
 
 _QT_TEXT = {

@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from qt_localization import native_dialogs_on_windows
+
 from .facilities import (
     FACILITY_FIELDS, FacilityCatalog, WasteFacility, facilities_from_data, search_key,
     haversine_km, municipality_coordinates,
@@ -158,12 +160,13 @@ class FacilitiesTab(QWidget):
 
     def import_csv(self):
         """Importa el CSV público de centros y conserva las fichas seleccionadas."""
-        path, _filter = QFileDialog.getOpenFileName(
-            self,
-            "Importar catálogo de centros RCD",
-            "",
-            "CSV de centros (*.csv)",
-        )
+        with native_dialogs_on_windows():
+            path, _filter = QFileDialog.getOpenFileName(
+                self,
+                "Importar catálogo de centros RCD",
+                "",
+                "CSV de centros (*.csv)",
+            )
         if not path:
             return
         try:

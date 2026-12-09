@@ -929,6 +929,32 @@ class BudgetQtWindowTests(unittest.TestCase):
             set_language(original_language)
             apply_button_language(self.application)
 
+    def test_budget_import_uses_native_windows_file_picker_and_restores_setting(self) -> None:
+        """Activa el explorador nativo durante la selección del BC3 en Windows."""
+        attribute = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
+        original = self.application.testAttribute(attribute)
+        try:
+            window = BudgetMainWindow()
+            self.addCleanup(window.close)
+            path = Path("presupuesto.bc3")
+
+            def choose(*_args):
+                """Comprueba que el selector se abre con el diálogo nativo."""
+                self.assertFalse(self.application.testAttribute(attribute))
+                return str(path), ""
+
+            with (
+                patch("qt_localization.sys.platform", "win32"),
+                patch.object(QFileDialog, "getOpenFileName", side_effect=choose),
+                patch.object(window, "_confirm_project_change", return_value=True),
+                patch.object(window, "_load_budget_file") as load,
+            ):
+                window.import_budget()
+            load.assert_called_once_with(path)
+            self.assertEqual(self.application.testAttribute(attribute), original)
+        finally:
+            self.application.setAttribute(attribute, original)
+
     def test_project_save_uses_native_windows_folder_picker_and_restores_setting(self) -> None:
         """Activa el selector nativo solo durante la elección de destino en Windows."""
         attribute = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
@@ -955,7 +981,7 @@ class BudgetQtWindowTests(unittest.TestCase):
                             return str(target)
 
                         with (
-                            patch("budget_qt_window.sys.platform", platform),
+                            patch("qt_localization.sys.platform", platform),
                             patch.object(QFileDialog, "getExistingDirectory", side_effect=choose),
                             patch.object(window, "_write_collaborative_project", return_value=True) as write,
                         ):

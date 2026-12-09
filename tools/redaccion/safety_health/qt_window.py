@@ -39,7 +39,7 @@ from tools._library_editor import library_members
 from tools._library_editor_qt import LibraryEditorQt
 from tools._shared.reference_pill import add_reference_pill
 from collaborative_storage import shared_library_path
-from qt_localization import get_document_save_path
+from qt_localization import get_document_save_path, native_dialogs_on_windows
 from . import (
     CARE_CENTERS_URL,
     SAFETY_BUDGET_SOURCE,
@@ -512,9 +512,10 @@ class SafetyHealthWindowQt(QDialog):
 
     def _add_drawing(self) -> None:
         """Incorpora una copia del SVG a la biblioteca personal."""
-        path, _filter = QFileDialog.getOpenFileName(
-            self, "Añadir ficha de Seguridad y Salud", "", "Fichas SVG (*.svg)",
-        )
+        with native_dialogs_on_windows():
+            path, _filter = QFileDialog.getOpenFileName(
+                self, "Añadir ficha de Seguridad y Salud", "", "Fichas SVG (*.svg)",
+            )
         if not path:
             return
         try:

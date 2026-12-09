@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from budget_reports import REPORT_NAMES
 from localization import translate
+from qt_localization import native_dialogs_on_windows
 from tools._shared.reference_pill import add_reference_pill
 from . import TOOL_LABEL
 from .catalog import (
@@ -415,9 +416,10 @@ class DocumentStructureWindow(QDialog):
         data = item.data(0, ROLE) if item is not None else None
         if not isinstance(data, dict) or data.get("kind") != "plan":
             return
-        filename, _ = QFileDialog.getOpenFileName(
-            self, "Seleccionar archivo del plano", "", _PLAN_FILTER,
-        )
+        with native_dialogs_on_windows():
+            filename, _ = QFileDialog.getOpenFileName(
+                self, "Seleccionar archivo del plano", "", _PLAN_FILTER,
+            )
         if filename:
             item.setData(0, FILE_ROLE, filename)
             item.setText(2, Path(filename).name)

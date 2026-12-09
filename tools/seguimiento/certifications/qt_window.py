@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 from budget_core import Bc3Dataset, format_chapter_code, format_currency, parse_float
 from budget_reports import CERTIFICATION_REPORT_NAMES, DEVIATION_REPORT_NAME, write_certification_pdf
 from odt_reports import write_certification_odt
-from qt_localization import get_document_save_path
+from qt_localization import get_document_save_path, native_dialogs_on_windows
 from tools._shared.reference_pill import add_reference_pill
 from tools._shared.scheduling import PlanParams, apply_saved_plan_state, build_activities
 from . import EconomicMonth, economic_months, planned_monthly_amounts, reconcile_certification
@@ -166,9 +166,10 @@ class CertificationWindowQt(QDialog):
 
     def import_bc3(self) -> None:
         """Importa una certificación acumulada en el proyecto abierto."""
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Importar certificación BC3", "", "BC3 (*.bc3)"
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Importar certificación BC3", "", "BC3 (*.bc3)"
+            )
         if not path:
             return
         try:

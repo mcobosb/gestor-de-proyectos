@@ -53,7 +53,11 @@ from PySide6.QtWidgets import (
 
 
 from budget_qt_dialogs import ItemEditor, MeasurementEditor, ResourceEditor
-from qt_localization import document_save_initial_path, get_document_save_path
+from qt_localization import (
+    document_save_initial_path,
+    get_document_save_path,
+    native_dialogs_on_windows,
+)
 from PySide6.QtWidgets import QTreeWidgetItemIterator
 from app_paths import application_directory, user_data_directory
 from budget_config import (
@@ -1209,9 +1213,10 @@ class BudgetMainWindow(QMainWindow):
 
     def import_budget(self) -> None:
         """Importa un BC3 y crea su JSON asociado."""
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Selecciona un presupuesto BC3", "", "BC3 (*.bc3)"
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Selecciona un presupuesto BC3", "", "BC3 (*.bc3)"
+            )
         if path and self._confirm_project_change():
             self._load_budget_file(Path(path))
 
@@ -1378,9 +1383,10 @@ class BudgetMainWindow(QMainWindow):
 
     def load_references(self) -> None:
         """Selecciona y carga una o varias bases BC3 de referencia."""
-        paths, _ = QFileDialog.getOpenFileNames(
-            self, "Selecciona bases de precios BC3", "", "BC3 (*.bc3)"
-        )
+        with native_dialogs_on_windows():
+            paths, _ = QFileDialog.getOpenFileNames(
+                self, "Selecciona bases de precios BC3", "", "BC3 (*.bc3)"
+            )
         for name in paths:
             self._load_reference_file(Path(name))
 
@@ -3230,12 +3236,13 @@ class BudgetMainWindow(QMainWindow):
 
     def open_project(self) -> None:
         """Selecciona y abre un proyecto JSON histórico para migrarlo."""
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Importar proyecto JSON histórico",
-            "",
-            "Proyecto JSON (*.json)",
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                "Importar proyecto JSON histórico",
+                "",
+                "Proyecto JSON (*.json)",
+            )
         if path and self._confirm_project_change():
             self._load_project_file(Path(path))
 
@@ -3248,12 +3255,13 @@ class BudgetMainWindow(QMainWindow):
         if source is not None:
             backups = project_backup_directory(source)
             initial_path = str(backups if backups.is_dir() else source.parent)
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            translate("Recuperar copia de seguridad", source_language="es"),
-            initial_path,
-            translate("Copias de seguridad de proyectos (*.zip)", source_language="es"),
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                translate("Recuperar copia de seguridad", source_language="es"),
+                initial_path,
+                translate("Copias de seguridad de proyectos (*.zip)", source_language="es"),
+            )
         if not path:
             return
         answer = QMessageBox.question(
@@ -3290,9 +3298,10 @@ class BudgetMainWindow(QMainWindow):
 
     def open_collaborative_project(self) -> None:
         """Selecciona una carpeta colaborativa y carga su manifiesto."""
-        path = QFileDialog.getExistingDirectory(
-            self, "Abrir proyecto colaborativo", ""
-        )
+        with native_dialogs_on_windows():
+            path = QFileDialog.getExistingDirectory(
+                self, "Abrir proyecto colaborativo", ""
+            )
         if path and self._confirm_project_change():
             self._load_collaborative_project(Path(path))
 
@@ -3469,22 +3478,12 @@ class BudgetMainWindow(QMainWindow):
         """Selecciona una carpeta para crear el formato colaborativo."""
         if self.certification_read_only:
             return False
-        native_dialogs_disabled = QApplication.testAttribute(
-            Qt.ApplicationAttribute.AA_DontUseNativeDialogs
-        )
-        if sys.platform == "win32":
-            QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, False)
-        try:
+        with native_dialogs_on_windows():
             path = QFileDialog.getExistingDirectory(
                 self,
                 translate("Selecciona una carpeta para el proyecto colaborativo", source_language="es"),
                 "",
             )
-        finally:
-            if sys.platform == "win32":
-                QApplication.setAttribute(
-                    Qt.ApplicationAttribute.AA_DontUseNativeDialogs, native_dialogs_disabled
-                )
         if not path:
             return False
         target = Path(path)
@@ -3873,12 +3872,13 @@ class BudgetMainWindow(QMainWindow):
 
             def choose_file(field=path_field):
                 """Selecciona un ZIP local como fuente de biblioteca."""
-                path, _ = QFileDialog.getOpenFileName(
-                    dialog,
-                    "Biblioteca externa",
-                    "",
-                    "Biblioteca ZIP (*.zip)",
-                )
+                with native_dialogs_on_windows():
+                    path, _ = QFileDialog.getOpenFileName(
+                        dialog,
+                        "Biblioteca externa",
+                        "",
+                        "Biblioteca ZIP (*.zip)",
+                    )
                 if path:
                     field.setText(path)
 

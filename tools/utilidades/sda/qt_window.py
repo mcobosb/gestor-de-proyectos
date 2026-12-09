@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from qt_localization import native_dialogs_on_windows
+
 from . import TOOL_LABEL, settings_directory
 from .generation import (
     BILLING_FIELDS, DEFAULT_COMPETENCE, calculate, default_document_names,
@@ -547,9 +549,10 @@ class SdaWindow(QDialog):
 
     def _choose_template(self) -> None:
         """Selecciona una plantilla ODT editable para la generación SDA."""
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Seleccionar plantilla SDA", str(self.library_path / "Plantilla"), "ODT (*.odt)",
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Seleccionar plantilla SDA", str(self.library_path / "Plantilla"), "ODT (*.odt)",
+            )
         if path:
             self._set_template(Path(path))
 
