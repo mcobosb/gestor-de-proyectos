@@ -95,6 +95,21 @@ class ReferenceCatalogueTests(unittest.TestCase):
             entry.code == "UNE 149201:2008" and entry.status == "Anulada" for entry in unes
         ))
 
+    def test_ler_catalogue_is_resolved_from_application_resources(self):
+        """Localiza el catálogo incluido en la estructura de recursos distribuida."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            catalogue = root / "tools" / "redaccion" / "rcd" / "Codigos_LER_BCCA2023.csv"
+            catalogue.parent.mkdir(parents=True)
+            catalogue.write_text(
+                "codigo_ler;nivel;peligroso;descripcion;partidas_BCCA2023_demoliciones_orientativas\n"
+                "17 01 01;3;no;Hormigón;Partida\n",
+                encoding="utf-8",
+            )
+            with patch("reference_search.application_directory", return_value=root):
+                entries = load_reference_entries("LER")
+            self.assertEqual([(entry.code, entry.title) for entry in entries], [("17 01 01", "Hormigón")])
+
     def test_missing_corrupt_or_untrusted_catalogues_raise_explicit_errors(self):
         """No devuelve resultados vacios con apariencia de exito ante una fuente invalida."""
         with tempfile.TemporaryDirectory() as folder:

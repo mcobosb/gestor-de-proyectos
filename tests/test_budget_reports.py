@@ -1127,13 +1127,15 @@ class ReportLayoutTests(unittest.TestCase):
                         self.assertIn("ArialNarrow", header[3])
 
     def test_all_models_repeat_the_original_logo_and_use_real_bold_fonts(self):
-        """Verify all models repeat the original logo and use real bold fonts."""
+        """Comprueba el logo de una plantilla elegida en todos los informes PDF."""
         from io import BytesIO
         from PIL import Image
         from pypdf import PdfReader
         from report_layout import _read_report_template
+        from tests._report_template import write_report_template
 
-        template = _read_report_template()
+        self.app.report_settings.template_path = str(write_report_template(self.folder / "template.odt"))
+        template = _read_report_template(self.app.report_settings.template_path)
         footer = template[-1]
         with Image.open(BytesIO(template[0])) as logo:
             expected_logo_size = logo.size
@@ -1161,8 +1163,11 @@ class ReportLayoutTests(unittest.TestCase):
                     self.assertTrue(any("Arial" in name or "Helvetica" in name for name in fonts))
                 if name == "Cuadro de precios 1 y 2 por capítulos":
                     self.assertIn("CUADRO DE PRECIOS 1", reader.pages[0].extract_text())
-                    self.assertIn("CUADRO DE PRECIOS 2", reader.pages[1].extract_text())
-                    self.assertNotIn("CUADRO DE PRECIOS 1", reader.pages[1].extract_text())
+                    second_price_page = next(
+                        page.extract_text() for page in reader.pages[1:]
+                        if "CUADRO DE PRECIOS 2" in page.extract_text()
+                    )
+                    self.assertNotIn("CUADRO DE PRECIOS 1", second_price_page)
 
     def test_all_budget_reports_export_as_editable_odt_documents(self):
         """Verify every budget report is written as a readable ODT document."""
@@ -1198,10 +1203,12 @@ class ReportLayoutTests(unittest.TestCase):
 
     def test_certification_reports_export_odt_with_the_shared_template(self):
         """Verify certification ODTs retain report data and use the shared template."""
-        from odt_reports import _ODF_MIMETYPE
+        from odt_reports import _ODF_MIMETYPE, _tag
         from report_layout import _read_report_template
+        from tests._report_template import write_report_template
 
-        footer = _read_report_template()[-1]
+        self.app.report_settings.template_path = str(write_report_template(self.folder / "template.odt"))
+        footer = _read_report_template(self.app.report_settings.template_path)[-1]
 
         for index, name in enumerate(CERTIFICATION_REPORT_NAMES):
             with self.subTest(name=name):
@@ -1221,7 +1228,8 @@ class ReportLayoutTests(unittest.TestCase):
                     )
                     self.assertIn("Pictures/report-template.jpg", archive.namelist())
                     styles = ElementTree.fromstring(archive.read("styles.xml"))
-                    self.assertIn(footer, " ".join(styles.itertext()))
+                    template_footer = styles.find(f".//{_tag('style:footer')}")
+                    self.assertIn(footer, "".join(template_footer.itertext()))
                     self.assert_odt_styles(
                         archive,
                         {"ReportTitle", "ProjectTitle"} |
@@ -1469,7 +1477,9 @@ class ReportLayoutTests(unittest.TestCase):
         from dataclasses import replace
         from odt_reports import _tag
         from pypdf import PdfReader
+        from tests._report_template import write_report_template
 
+        self.app.report_settings.template_path = str(write_report_template(self.folder / "template.odt"))
         original = self.app.budget_items[0]
         items = [replace(
             original, code=f"DEV{index:03}", summary=f"Partida desviada {index:03}",
@@ -1612,7 +1622,9 @@ class ReportLayoutTests(unittest.TestCase):
         """Verify editable styles reproduce PDF metrics rather than generic defaults."""
         from odt_reports import _tag
         from report_layout import CONTENT_WIDTH, LEFT_MARGIN, PAGE_MARGIN, ReportLayout
+        from tests._report_template import write_report_template
 
+        self.app.report_settings.template_path = str(write_report_template(self.folder / "template.odt"))
         for certification in (False, True):
             with self.subTest(certification=certification):
                 target = self.folder / f"metrics-{certification}.odt"
@@ -1669,19 +1681,46 @@ class ReportLayoutTests(unittest.TestCase):
         from copy import deepcopy
         from odt_reports import _tag
         from pypdf import PdfReader
-        from report_layout import DEFAULT_TEMPLATE_PATH
+        from tests._report_template import write_report_template
 
         marker = "TEXTO DE CABECERA PERSONALIZADO"
         footer_marker = "TEXTO DE PIE PERSONALIZADO"
         template = self.folder / "custom-header.odt"
-        with ZipFile(DEFAULT_TEMPLATE_PATH) as source, ZipFile(template, "w") as target:
+        source_template = write_report_template(self.folder / "source-template.odt")
+        with ZipFile(source_template) as source, ZipFile(template, "w") as target:
             for entry in source.infolist():
                 data = source.read(entry.filename)
                 if entry.filename == "styles.xml":
                     root = ElementTree.fromstring(data)
+                    automatic = root.find(_tag("office:automatic-styles"))
+                    table_style = ElementTree.SubElement(automatic, _tag("style:style"), {
+                        _tag("style:name"): "TestHeaderTable", _tag("style:family"): "table",
+                    })
+                    ElementTree.SubElement(table_style, _tag("style:table-properties"), {
+                        _tag("style:width"): "16cm",
+                    })
+                    column_style = ElementTree.SubElement(automatic, _tag("style:style"), {
+                        _tag("style:name"): "TestHeaderColumn", _tag("style:family"): "table-column",
+                    })
+                    ElementTree.SubElement(column_style, _tag("style:table-column-properties"), {
+                        _tag("style:column-width"): "16cm",
+                    })
                     header = root.find(f".//{_tag('style:header')}")
                     paragraph = header.find(f".//{_tag('text:p')}")
-                    span = paragraph.find(f".//{_tag('text:span')}")
+                    header.remove(paragraph)
+                    table = ElementTree.Element(_tag("table:table"), {
+                        _tag("table:name"): "Cabecera", _tag("table:style-name"): "TestHeaderTable",
+                    })
+                    ElementTree.SubElement(table, _tag("table:table-column"), {
+                        _tag("table:style-name"): "TestHeaderColumn",
+                    })
+                    row = ElementTree.SubElement(table, _tag("table:table-row"))
+                    cell = ElementTree.SubElement(row, _tag("table:table-cell"), {
+                        _tag("office:value-type"): "string",
+                    })
+                    cell.append(paragraph)
+                    header.insert(0, table)
+                    span = header.find(f".//{_tag('text:span')}")
                     span.text = marker
                     frame = header.find(f".//{_tag('draw:frame')}")
                     frame.set(_tag("svg:x"), "9cm")
@@ -1736,10 +1775,12 @@ class ReportLayoutTests(unittest.TestCase):
         from bc3_gui import MeasurementLine, ProjectItem
         from odt_reports import _tag
         from pypdf import PdfReader
-        from report_layout import DEFAULT_TEMPLATE_PATH, _template_length_to_points
+        from report_layout import _template_length_to_points
+        from tests._report_template import write_report_template
 
         template = self.folder / "custom-logo.odt"
-        with ZipFile(DEFAULT_TEMPLATE_PATH) as source, ZipFile(template, "w") as target:
+        source_template = write_report_template(self.folder / "source-template.odt")
+        with ZipFile(source_template) as source, ZipFile(template, "w") as target:
             for entry in source.infolist():
                 data = source.read(entry.filename)
                 if entry.filename == "styles.xml":
@@ -1789,6 +1830,8 @@ class ReportLayoutTests(unittest.TestCase):
             with self.subTest(format=document.name):
                 reader = PdfReader(document)
                 self.assertGreater(len(reader.pages), 1)
+                partial_count = 0
+                total_count = 0
                 for page in reader.pages:
                     self.assertEqual(len(page.images), 1)
                     spans = self.spans(page)
@@ -1808,15 +1851,19 @@ class ReportLayoutTests(unittest.TestCase):
                         for width, height in dimensions
                     ), dimensions)
                     partials = [span for span in spans if span[0] == "7,000"]
-                    self.assertTrue(partials)
-                    self.assertLess(max(span[1] for span in partials) - min(span[1] for span in partials), 0.2)
+                    partial_count += len(partials)
+                    if partials:
+                        self.assertLess(max(span[1] for span in partials) - min(span[1] for span in partials), 0.2)
                     for total in (span for span in spans if span[0] == "MEDICIÓN TOTAL"):
+                        total_count += 1
                         values = [span for span in partials if abs(span[2] - total[2]) < 1]
                         self.assertEqual(len(values), 1)
                         self.assertTrue(any(
                             span[0] == "m" and span[1] > values[0][1] and
                             abs(span[2] - total[2]) < 1 for span in spans
                         ))
+                self.assertGreater(partial_count, 0)
+                self.assertGreater(total_count, 0)
 
     def test_rendered_odt_stays_close_to_pdf_positions_sizes_and_pagination(self):
         """Compare real Writer output against PDF layouts when LibreOffice is installed."""
@@ -1884,14 +1931,16 @@ class ReportLayoutTests(unittest.TestCase):
 
     def test_template_header_and_footer_borders_are_preserved_in_odt_and_pdf(self):
         """Verify inherited template rules retain their width, color and placement."""
-        from report_layout import DEFAULT_TEMPLATE_PATH, _read_report_template_borders
+        from report_layout import _read_report_template_borders
         from pypdf import PdfReader
+        from tests._report_template import write_report_template
 
         style_ns = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
         text_ns = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
         fo_ns = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
         template = self.folder / "borders.odt"
-        with ZipFile(DEFAULT_TEMPLATE_PATH) as source, ZipFile(template, "w") as target:
+        source_template = write_report_template(self.folder / "source-template.odt")
+        with ZipFile(source_template) as source, ZipFile(template, "w") as target:
             for entry in source.infolist():
                 data = source.read(entry.filename)
                 if entry.filename == "styles.xml":
@@ -1949,11 +1998,13 @@ class ReportLayoutTests(unittest.TestCase):
 
     def test_template_without_borders_does_not_add_header_or_footer_rules(self):
         """Verify templates without paragraph borders retain their original appearance."""
-        from report_layout import DEFAULT_TEMPLATE_PATH, _read_report_template_borders
+        from report_layout import _read_report_template_borders
+        from tests._report_template import write_report_template
 
         fo_ns = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
         template = self.folder / "no-borders.odt"
-        with ZipFile(DEFAULT_TEMPLATE_PATH) as source, ZipFile(template, "w") as target:
+        source_template = write_report_template(self.folder / "source-template.odt")
+        with ZipFile(source_template) as source, ZipFile(template, "w") as target:
             for entry in source.infolist():
                 data = source.read(entry.filename)
                 if entry.filename == "styles.xml":

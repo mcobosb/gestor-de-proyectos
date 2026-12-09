@@ -47,7 +47,7 @@ def load_reference_entries(
     elif kind == "LER":
         source = (
             path if path is not None
-            else root / "rcd" / "Codigos_LER_BCCA2023.csv"
+            else root / "redaccion" / "rcd" / "Codigos_LER_BCCA2023.csv"
         )
         required = {
             "codigo_ler", "nivel", "peligroso", "descripcion",
