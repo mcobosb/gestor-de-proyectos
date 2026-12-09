@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtCore import QElapsedTimer, QRectF, Qt, QTimer
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QApplication, QSplashScreen
 
@@ -81,26 +81,6 @@ def update_splash_progress(splash: QSplashScreen | None, value: int, max_value: 
             app.processEvents()
 
 
-def animate_progress(splash: QSplashScreen | None, start: int, end: int, duration_ms: int) -> None:
-    """Anima la barra de progreso de forma suave durante un período específico."""
-    if splash is None:
-        return
-    
-    app = QApplication.instance()
-    if app is None:
-        return
-    
-    elapsed_local = QElapsedTimer()
-    elapsed_local.start()
-    
-    while elapsed_local.elapsed() < duration_ms:
-        progress = start + (end - start) * elapsed_local.elapsed() / duration_ms
-        update_splash_progress(splash, int(progress), 100)
-        app.processEvents()
-        QTimer.singleShot(10, lambda: None)
-        app.processEvents()
-
-
 def main() -> int:
     """Inicia el ciclo de eventos principal de PySide6."""
     os.environ.setdefault("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
@@ -112,33 +92,14 @@ def main() -> int:
     )
     font = QFont("Segoe UI", 10)
     app.setFont(font)
-    elapsed = QElapsedTimer()
     splash = show_startup_splash(app)
-    elapsed.start()
-    
-    # Animar progreso inicial (0-20%) mientras se preparan componentes
-    animate_progress(splash, 0, 20, 300)
-    
-    # Animar carga de ventana (20-70%)
     update_splash_progress(splash, 20, 100)
-    app.processEvents()
     window = BudgetMainWindow()
-    animate_progress(splash, 20, 70, 300)
-    
-    if splash is None:
-        window.showMaximized()
-        window.open_latest_project()
-    else:
-        def show_main_window() -> None:
-            """Retira la imagen antes de mostrar la ventana maximizada."""
-            # Animar el último tramo (70-100%)
-            animate_progress(splash, 70, 100, 400)
-            splash.hide()
-            window.showMaximized()
-            splash.close()
-            window.open_latest_project()
-
-        # Ajustar el tiempo basándose en cuánto ya transcurrió
-        remaining_time = max(0, 1000 - elapsed.elapsed())
-        QTimer.singleShot(remaining_time, window, show_main_window)
+    update_splash_progress(splash, 100, 100)
+    if splash is not None:
+        splash.hide()
+    window.showMaximized()
+    if splash is not None:
+        splash.close()
+    window.open_latest_project()
     return app.exec()

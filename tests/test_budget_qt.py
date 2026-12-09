@@ -83,35 +83,40 @@ class BudgetQtWindowTests(unittest.TestCase):
             self.assertEqual(image.pixelColor(x, y).alpha(), 0)
         self.assertEqual(image.pixelColor(right // 2, bottom // 2).alpha(), 255)
         self.assertTrue(splash.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground))
+        qt_app.update_splash_progress(splash, 50)
+        rendered = splash.grab().toImage()
+        self.assertEqual(rendered.pixelColor(100, rendered.height() - 12).name(), "#4682b4")
+        self.assertEqual(rendered.pixelColor(300, rendered.height() - 12).name(), "#3c3c3c")
 
     def test_startup_has_no_overlap_between_splash_and_main_window(self) -> None:
-        """Maximiza la ventana solo después de retirar la imagen de arranque."""
+        """Mantiene la imagen durante la carga y abre la ventana sin demora artificial."""
         splash = QSplashScreen()
         window = QMainWindow()
         self.addCleanup(window.close)
         self.addCleanup(splash.close)
         splash.show()
 
+        def create_window():
+            """Comprueba que la pantalla permanece visible al crear la ventana."""
+            self.assertTrue(splash.isVisible())
+            return window
+
+        def maximize_without_splash() -> None:
+            """Comprueba la visibilidad en el momento exacto del relevo."""
+            self.assertFalse(splash.isVisible())
+
         with (
             patch("qt_app.show_startup_splash", return_value=splash),
-            patch("qt_app.BudgetMainWindow", return_value=window),
-            patch("qt_app.QTimer.singleShot") as schedule,
+            patch("qt_app.BudgetMainWindow", side_effect=create_window),
+            patch("PySide6.QtCore.QTimer.singleShot") as schedule,
+            patch("qt_app.update_splash_progress") as progress,
             patch.object(self.application, "exec", return_value=0),
-            patch.object(window, "showMaximized", wraps=window.showMaximized) as maximize,
+            patch.object(window, "showMaximized", side_effect=maximize_without_splash) as maximize,
             patch.object(window, "open_latest_project", create=True) as open_latest,
         ):
             qt_app.main()
-            maximize.assert_not_called()
-            open_latest.assert_not_called()
-            self.assertTrue(splash.isVisible())
-            callback = schedule.call_args.args[-1]
-
-            def maximize_without_splash() -> None:
-                """Comprueba la visibilidad en el momento exacto del relevo."""
-                self.assertFalse(splash.isVisible())
-
-            maximize.side_effect = maximize_without_splash
-            callback()
+            self.assertEqual([call.args[1] for call in progress.call_args_list], [20, 100])
+            schedule.assert_not_called()
             maximize.assert_called_once()
             open_latest.assert_called_once()
 
@@ -120,7 +125,7 @@ class BudgetQtWindowTests(unittest.TestCase):
         with (
             patch("qt_app.show_startup_splash", return_value=None),
             patch("qt_app.BudgetMainWindow") as window_class,
-            patch("qt_app.QTimer.singleShot") as schedule,
+            patch("PySide6.QtCore.QTimer.singleShot") as schedule,
             patch.object(self.application, "exec", return_value=0),
         ):
             qt_app.main()
