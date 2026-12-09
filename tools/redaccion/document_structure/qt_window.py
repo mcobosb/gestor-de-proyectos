@@ -519,10 +519,11 @@ class DocumentStructureWindow(QDialog):
                 self, TOOL_LABEL, f"No se puede comprobar la generación anterior:\n{exc}",
             )
             return
-        folder = QFileDialog.getExistingDirectory(
-            self, translate("Seleccionar carpeta para la estructura documental", source_language="es"),
-            str(initial_folder),
-        )
+        with native_dialogs_on_windows():
+            folder = QFileDialog.getExistingDirectory(
+                self, translate("Seleccionar carpeta para la estructura documental", source_language="es"),
+                str(initial_folder),
+            )
         if not folder:
             return
         destination = Path(folder)

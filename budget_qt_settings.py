@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import sys
 from typing import Callable
 from xml.etree import ElementTree as ET
 
@@ -639,10 +640,12 @@ class SettingsDialog(QDialog):
         initial = self.drawing_title_block_path.text().strip()
         if initial and Path(initial).is_file():
             initial = str(Path(initial).parent)
-        path = QFileDialog.getExistingDirectory(
-            self, "Selecciona la carpeta de cajetines A4 y A3", initial,
-            QFileDialog.Option.DontUseNativeDialog,
-        )
+        with native_dialogs_on_windows():
+            path = QFileDialog.getExistingDirectory(
+                self, "Selecciona la carpeta de cajetines A4 y A3", initial,
+                (QFileDialog.Option(0) if sys.platform == "win32"
+                 else QFileDialog.Option.DontUseNativeDialog),
+            )
         if path:
             self.drawing_title_block_path.setText(path)
 

@@ -3900,9 +3900,10 @@ class BudgetMainWindow(QMainWindow):
 
                 def choose_docs_folder(field=docs_field):
                     """Selecciona una carpeta docs externa para PPTP."""
-                    path = QFileDialog.getExistingDirectory(
-                        dialog, "Documentos PPTP", ""
-                    )
+                    with native_dialogs_on_windows():
+                        path = QFileDialog.getExistingDirectory(
+                            dialog, "Documentos PPTP", ""
+                        )
                     if path:
                         field.setText(path)
 
@@ -4439,10 +4440,11 @@ class BudgetMainWindow(QMainWindow):
         initial_path = self._document_export_initial_path("presupuesto.ods", "DOC04")
         if initial_path is None:
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self, translate("Exportar presupuesto", source_language="es"),
-            str(initial_path), "ODS (*.ods)",
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getSaveFileName(
+                self, translate("Exportar presupuesto", source_language="es"),
+                str(initial_path), "ODS (*.ods)",
+            )
         if not path:
             return
         try:
@@ -4504,10 +4506,11 @@ class BudgetMainWindow(QMainWindow):
         initial_path = self._document_export_initial_path("presupuesto.bc3", "DOC04")
         if initial_path is None:
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self, translate("Exportar presupuesto", source_language="es"),
-            str(initial_path), "BC3 (*.bc3)",
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getSaveFileName(
+                self, translate("Exportar presupuesto", source_language="es"),
+                str(initial_path), "BC3 (*.bc3)",
+            )
         if not path:
             return
         try:
@@ -4540,10 +4543,11 @@ class BudgetMainWindow(QMainWindow):
         initial_path = self._document_export_initial_path("mediciones.csv", "DOC04")
         if initial_path is None:
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self, translate("Exportar mediciones", source_language="es"),
-            str(initial_path), "CSV (*.csv)",
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getSaveFileName(
+                self, translate("Exportar mediciones", source_language="es"),
+                str(initial_path), "CSV (*.csv)",
+            )
         if not path:
             return
         try:
@@ -4571,13 +4575,14 @@ class BudgetMainWindow(QMainWindow):
         initial_path = self._document_export_initial_path(f"{report}.{file_format}", "DOC04")
         if initial_path is None:
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            translate(f"Exportar {report.lower()}", source_language="es"),
-            str(initial_path),
-            (f"{translate('Hoja ODS', source_language='es')} (*.ods)"
-             if file_format == "ods" else "CSV (*.csv)"),
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                translate(f"Exportar {report.lower()}", source_language="es"),
+                str(initial_path),
+                (f"{translate('Hoja ODS', source_language='es')} (*.ods)"
+                 if file_format == "ods" else "CSV (*.csv)"),
+            )
         if not path:
             return
         resources = report == "Recursos"
@@ -4675,13 +4680,14 @@ class BudgetMainWindow(QMainWindow):
         initial_path = self._document_export_initial_path(f"{report}.{file_format}", "DOC04")
         if initial_path is None:
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            translate(f"Exportar {report.lower()}", source_language="es"),
-            str(initial_path),
-            (f"{translate('Hoja ODS', source_language='es')} (*.ods)"
-             if file_format == "ods" else "CSV (*.csv)"),
-        )
+        with native_dialogs_on_windows():
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                translate(f"Exportar {report.lower()}", source_language="es"),
+                str(initial_path),
+                (f"{translate('Hoja ODS', source_language='es')} (*.ods)"
+                 if file_format == "ods" else "CSV (*.csv)"),
+            )
         if not path:
             return
 

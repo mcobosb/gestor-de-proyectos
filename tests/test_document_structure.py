@@ -1572,6 +1572,21 @@ class DocumentStructureTests(unittest.TestCase):
                 self.assertTrue(window._write_project_file(project))
                 dialog = DocumentStructureWindow(window)
                 dialog._plans[0].setCheckState(0, Qt.CheckState.Checked)
+                attribute = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
+                application = QApplication.instance()
+
+                def cancel_folder(*_args):
+                    """Verifica el explorador nativo durante la selección."""
+                    self.assertFalse(application.testAttribute(attribute))
+                    return ""
+
+                with (
+                    patch("qt_localization.sys.platform", "win32"),
+                    patch.object(QFileDialog, "getExistingDirectory", side_effect=cancel_folder) as picker,
+                ):
+                    dialog._copy_button.click()
+                picker.assert_called_once()
+                self.assertTrue(application.testAttribute(attribute))
                 for language, title in (
                     ("en", "Select a folder for the document structure"),
                     ("fr", "Sélectionner un dossier pour la structure documentaire"),

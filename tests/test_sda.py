@@ -796,6 +796,44 @@ class SdaQtTests(unittest.TestCase):
                 window.close()
                 self.application.processEvents()
 
+    def test_windows_folder_pickers_use_native_explorer(self) -> None:
+        """Las carpetas SDA usan el selector nativo y restauran el estado de Qt."""
+        from PySide6.QtCore import Qt
+        from tools.utilidades.sda.qt_window import SdaWindow
+
+        attribute = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
+        original = self.application.testAttribute(attribute)
+        try:
+            with TemporaryDirectory() as directory, patch(
+                "budget_qt_window.user_data_directory", return_value=Path(directory),
+            ):
+                library = create_library(Path(directory) / "biblioteca")
+                window = BudgetMainWindow()
+                tool = SdaWindow(window, library)
+                try:
+                    self.application.setAttribute(attribute, True)
+
+                    def cancel(*_args):
+                        """Comprueba el estado durante cada selección."""
+                        self.assertFalse(self.application.testAttribute(attribute))
+                        return ""
+
+                    with (
+                        patch("qt_localization.sys.platform", "win32"),
+                        patch.object(QFileDialog, "getExistingDirectory", side_effect=cancel) as picker,
+                    ):
+                        window._open_tool("sda")
+                        tool._choose_library_folder()
+                        tool._choose_document_destination()
+                    self.assertEqual(picker.call_count, 3)
+                    self.assertTrue(self.application.testAttribute(attribute))
+                finally:
+                    tool._dirty = False
+                    tool.close()
+                    window.close()
+        finally:
+            self.application.setAttribute(attribute, original)
+
     def test_switch_library_reloads_resources(self) -> None:
         """Al cambiar de biblioteca se usan sus archivos sin modificar la anterior."""
         from tools.utilidades.sda.qt_window import SdaWindow

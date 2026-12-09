@@ -886,7 +886,9 @@ class BudgetQtWindowTests(unittest.TestCase):
                         self.assertEqual(save_dialog.call_args.args[1:5], (
                             caption, "report.odt", "ODT (*.odt);;PDF (*.pdf)", "ODT (*.odt)",
                         ))
-                        self.assertEqual(save_dialog.call_args.args[5], QFileDialog.Option.DontUseNativeDialog)
+                        expected_options = (QFileDialog.Option(0) if os.name == "nt"
+                                            else QFileDialog.Option.DontUseNativeDialog)
+                        self.assertEqual(save_dialog.call_args.args[5], expected_options)
         finally:
             set_language(original_language)
             apply_button_language(self.application)
@@ -929,6 +931,74 @@ class BudgetQtWindowTests(unittest.TestCase):
             set_language(original_language)
             apply_button_language(self.application)
 
+    def test_windows_save_and_export_pickers_use_native_dialogs(self) -> None:
+        """Usa el explorador para guardar y exportar sin alterar otros diálogos."""
+        attribute = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
+        original = self.application.testAttribute(attribute)
+        try:
+            with tempfile.TemporaryDirectory() as directory, patch(
+                "budget_qt_window.user_data_directory", return_value=Path(directory),
+            ):
+                window = BudgetMainWindow()
+                self.addCleanup(window.close)
+                window.budget_items = [ProjectItem("P1", "01#", "ud", "Partida", 1, 10)]
+                target = Path(directory) / "informe.odt"
+                for platform, expected in (("win32", False), ("linux", True)):
+                    with self.subTest(platform=platform):
+                        self.application.setAttribute(attribute, True)
+
+                        def choose(*args):
+                            """Comprueba el estado y las opciones durante el diálogo."""
+                            self.assertEqual(self.application.testAttribute(attribute), expected)
+                            if len(args) > 5:
+                                self.assertEqual(
+                                    bool(args[5] & QFileDialog.Option.DontUseNativeDialog),
+                                    platform != "win32",
+                                )
+                            return "", ""
+
+                        with (
+                            patch("qt_localization.sys.platform", platform),
+                            patch.object(window, "_document_export_initial_path", return_value=target),
+                            patch.object(QFileDialog, "getSaveFileName", side_effect=choose) as picker,
+                        ):
+                            get_document_save_path(window, "Generar anejo", "informe.odt")
+                            window.export_budget_ods()
+                            window.export_budget_bc3()
+                            window.export_measurements_csv()
+                            window.export_resource_report("Recursos")
+                            window.export_economic_report_ods("Mediciones")
+                            GanttPreviewDialogQt.save_copy(window)
+                        self.assertEqual(picker.call_count, 7)
+                        self.assertTrue(self.application.testAttribute(attribute))
+                        settings = SettingsDialog(window, ReportSettings(), "", "es", lambda _code: True)
+                        self.addCleanup(settings.close)
+                        from tools.seguimiento.invoicing import CostRow, InvoiceState
+                        from tools.seguimiento.invoicing.qt_window import InvoicingWindowQt
+                        invoicing = InvoicingWindowQt(window, InvoiceState(rows=[CostRow("R1")]))
+                        self.addCleanup(invoicing.close)
+
+                        def choose_folder(*args):
+                            """Comprueba el selector de carpeta y sus opciones."""
+                            self.assertEqual(self.application.testAttribute(attribute), expected)
+                            if len(args) > 3:
+                                self.assertEqual(
+                                    bool(args[3] & QFileDialog.Option.DontUseNativeDialog),
+                                    platform != "win32",
+                                )
+                            return ""
+
+                        with (
+                            patch("qt_localization.sys.platform", platform),
+                            patch.object(QFileDialog, "getExistingDirectory", side_effect=choose_folder) as picker,
+                        ):
+                            settings._select_drawing_title_block()
+                            invoicing.change_folder()
+                        self.assertEqual(picker.call_count, 2)
+                        self.assertTrue(self.application.testAttribute(attribute))
+        finally:
+            self.application.setAttribute(attribute, original)
+
     def test_budget_import_uses_native_windows_file_picker_and_restores_setting(self) -> None:
         """Activa el explorador nativo durante la selección del BC3 en Windows."""
         attribute = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
@@ -936,6 +1006,7 @@ class BudgetQtWindowTests(unittest.TestCase):
         try:
             window = BudgetMainWindow()
             self.addCleanup(window.close)
+            initial = self.application.testAttribute(attribute)
             path = Path("presupuesto.bc3")
 
             def choose(*_args):
@@ -951,7 +1022,7 @@ class BudgetQtWindowTests(unittest.TestCase):
             ):
                 window.import_budget()
             load.assert_called_once_with(path)
-            self.assertEqual(self.application.testAttribute(attribute), original)
+            self.assertEqual(self.application.testAttribute(attribute), initial)
         finally:
             self.application.setAttribute(attribute, original)
 
@@ -1051,9 +1122,10 @@ class BudgetQtWindowTests(unittest.TestCase):
                             dialog.accept()
 
                         QTimer.singleShot(100, choose)
-                        selection = get_document_save_path(
-                            None, "Generar anejo", str(Path(directory) / "report.pdf"),
-                        )
+                        with patch("qt_localization.sys.platform", "linux"):
+                            selection = get_document_save_path(
+                                None, "Generar anejo", str(Path(directory) / "report.pdf"),
+                            )
                         extension = "odt" if chosen.startswith("ODT") else "pdf"
                         self.assertEqual(selection, (Path(directory) / f"report.{extension}", extension))
                         self.assertEqual(observed, {
@@ -1221,7 +1293,8 @@ class BudgetQtWindowTests(unittest.TestCase):
                         dialog.reject()
 
                 QTimer.singleShot(100, choose_destination)
-                QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+                with patch("qt_localization.sys.platform", "linux"):
+                    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
                 self.assertEqual(opened, [QFileDialog.AcceptMode.AcceptSave])
                 error.assert_not_called()
                 self.assertTrue(target.is_file())

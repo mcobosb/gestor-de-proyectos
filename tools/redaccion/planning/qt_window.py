@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 
 from budget_core import format_chapter_code, fmt_number
 from localization import translate
-from qt_localization import document_save_initial_path, get_document_save_path
+from qt_localization import document_save_initial_path, get_document_save_path, native_dialogs_on_windows
 from tools._shared.reference_pill import add_reference_pill
 from tools._shared.scheduling import (
     RELATIONS,
@@ -725,12 +725,13 @@ class GanttPreviewDialogQt(QDialog):
                 f"No se puede consultar la ruta de la entrega documental:\n{exc}",
             )
             return
-        target, _ = QFileDialog.getSaveFileName(
-            self,
-            translate("Guardar plan de trabajo", source_language="es"),
-            str(initial_path),
-            "PDF (*.pdf);;PNG (*.png)",
-        )
+        with native_dialogs_on_windows():
+            target, _ = QFileDialog.getSaveFileName(
+                self,
+                translate("Guardar plan de trabajo", source_language="es"),
+                str(initial_path),
+                "PDF (*.pdf);;PNG (*.png)",
+            )
         if not target:
             return
         destination = Path(target)

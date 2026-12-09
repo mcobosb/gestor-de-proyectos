@@ -21,6 +21,7 @@ def open_tool_qt(app) -> None:
     import json
     from pathlib import Path
     from PySide6.QtWidgets import QFileDialog, QMessageBox
+    from qt_localization import native_dialogs_on_windows
     from .generation import load_library, prepare_library
     from .qt_window import SdaWindow
 
@@ -42,7 +43,8 @@ def open_tool_qt(app) -> None:
             QMessageBox.warning(app, TOOL_LABEL, f"No se puede cargar la biblioteca SDA:\n{exc}")
             folder = None
     if folder is None:
-        selected = QFileDialog.getExistingDirectory(app, "Seleccionar biblioteca SDA")
+        with native_dialogs_on_windows():
+            selected = QFileDialog.getExistingDirectory(app, "Seleccionar biblioteca SDA")
         if not selected:
             return
         folder = Path(selected).resolve()

@@ -479,7 +479,8 @@ class SdaWindow(QDialog):
 
     def _choose_document_destination(self) -> None:
         """Selecciona dónde guardar los documentos y presupuestos nuevos."""
-        selected = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta para documentos SDA")
+        with native_dialogs_on_windows():
+            selected = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta para documentos SDA")
         if not selected:
             return
         path = Path(selected).resolve()
@@ -563,7 +564,8 @@ class SdaWindow(QDialog):
 
     def _choose_library_folder(self) -> None:
         """Selecciona otra biblioteca externa completa sin sobrescribir sus archivos."""
-        folder = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta de la biblioteca SDA")
+        with native_dialogs_on_windows():
+            folder = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta de la biblioteca SDA")
         if not folder:
             return
         if self._data()["lineas"] and QMessageBox.question(

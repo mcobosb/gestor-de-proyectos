@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from budget_core import fmt_eur
+from qt_localization import native_dialogs_on_windows
 from tools._shared.reference_pill import add_reference_pill
 from . import (
     ALL_PERIODS,
@@ -499,9 +500,10 @@ class InvoicingWindowQt(QDialog):
                 self, "Facturación", "Espera a que termine la lectura."
             )
             return
-        folder = QFileDialog.getExistingDirectory(
-            self, "Carpeta de facturas", self.data.folder
-        )
+        with native_dialogs_on_windows():
+            folder = QFileDialog.getExistingDirectory(
+                self, "Carpeta de facturas", self.data.folder
+            )
         if folder:
             self.data.folder = folder
             self.folder_label.setText(folder)

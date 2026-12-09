@@ -84,7 +84,7 @@ def get_document_save_path(
     parent: QWidget | None, caption: str, filename: str, *,
     document_section: str | None = None, annex_tool: str | None = None,
 ) -> tuple[Path, str] | None:
-    """Permite elegir PDF u ODT en un diálogo Qt traducido al idioma activo."""
+    """Permite elegir PDF u ODT con el selector de archivos de la plataforma."""
     filters = {"odt": "ODT (*.odt)", "pdf": "PDF (*.pdf)"}
     localized_caption = translate(caption, source_language="es")
     if localized_caption == caption and caption.startswith("Generar "):
@@ -108,14 +108,17 @@ def get_document_save_path(
             f"No se puede consultar la ruta de la entrega documental:\n{exc}",
         )
         return None
-    path, selected_filter = QFileDialog.getSaveFileName(
-        parent,
-        localized_caption,
-        str(initial_path.with_suffix(".odt")),
-        ";;".join(filters.values()),
-        filters["odt"],
-        QFileDialog.Option.DontUseNativeDialog,
-    )
+    options = (QFileDialog.Option(0) if sys.platform == "win32"
+               else QFileDialog.Option.DontUseNativeDialog)
+    with native_dialogs_on_windows():
+        path, selected_filter = QFileDialog.getSaveFileName(
+            parent,
+            localized_caption,
+            str(initial_path.with_suffix(".odt")),
+            ";;".join(filters.values()),
+            filters["odt"],
+            options,
+        )
     if not path:
         return None
 
