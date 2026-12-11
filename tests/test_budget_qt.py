@@ -3348,9 +3348,30 @@ class BudgetQtWindowTests(unittest.TestCase):
                             rows = tables[0].getElementsByType(TableRow)
                             values = [
                                 cell.getAttribute("value")
-                                for cell in rows[2].getElementsByType(TableCell)
+                                for cell in rows[4].getElementsByType(TableCell)
                             ]
-                            self.assertEqual(values[-1], "6.0")
+                            self.assertEqual(values[10], "6.0")
+                item.decomposition = [("R1", 1)]
+                item.component_concepts = {"R1": Concept("R1", "ud", "Recurso", 10, "3")}
+                target = Path(directory) / "descompuestos.ods"
+                with (
+                    patch.object(window, "_document_export_initial_path", return_value=target),
+                    patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
+                ):
+                    window.export_resource_report("Descompuestos")
+                    resource_table = load(str(target)).spreadsheet.getElementsByType(Table)[0]
+                    from odf.teletype import extractText
+                    self.assertTrue(any(
+                        extractText(cell) == "R1"
+                        for cell in resource_table.getElementsByType(TableCell)
+                    ))
+                    window.export_budget_ods()
+                    budget_tables = load(str(target)).spreadsheet.getElementsByType(Table)
+                    self.assertEqual([table.getAttribute("name") for table in budget_tables],
+                                     ["Presupuesto", "Mediciones"])
+                    self.assertEqual(
+                        extractText(budget_tables[1].getElementsByType(TableCell)[0]), "Mediciones",
+                    )
             finally:
                 window.close()
                 window.deleteLater()
@@ -3393,18 +3414,19 @@ class BudgetQtWindowTests(unittest.TestCase):
             table = load(str(target)).spreadsheet.getElementsByType(Table)[0]
             rows = [row.getElementsByType(TableCell) for row in table.getElementsByType(TableRow)]
             text = [[extractText(cell) for cell in row] for row in rows]
-            self.assertEqual(text[0][:3], ["Código", "Partida", "Ud"])
-            self.assertEqual(text[1], ["CAP. 01 — Movimiento"])
-            self.assertEqual([row[0] for row in text[2:6]], ["P1", "", "", "P2"])
-            self.assertEqual([row[1:3] for row in text[2:5]], [["Primera", "m"], ["", ""], ["", ""]])
-            self.assertEqual(text[6], ["CAP. 02 — Acabados"])
-            self.assertEqual([row[0] for row in text[7:11]], ["P1", "", "P1", ""])
-            self.assertEqual(rows[2][-1].getAttribute("valuetype"), "float")
-            self.assertEqual(rows[2][-1].getAttribute("value"), "2.0")
-            first_styles = [row[0].getAttribute("stylename") for row in rows[2:5]]
-            self.assertEqual(len(set(first_styles)), 1)
-            self.assertNotEqual(first_styles[0], rows[5][0].getAttribute("stylename"))
-            self.assertNotEqual(rows[2][-1].getAttribute("stylename"), rows[5][-1].getAttribute("stylename"))
+            self.assertEqual(text[1][:4], ["Código", "Naturaleza", "Ud", "Resumen"])
+            chapters = [row for row in text if row[1] == "Capítulo"]
+            self.assertEqual([(row[0], row[3]) for row in chapters], [
+                ("CAP. 01", "Movimiento"), ("CAP. 02", "Acabados"),
+            ])
+            items = [row for row in text if row[1] == "Partida"]
+            self.assertEqual([row[0] for row in items], ["P1", "P2", "P1", "P1"])
+            self.assertEqual([row[4] for row in text if row[4] in ("A", "B", "C", "D")],
+                             ["A", "B", "C", "D"])
+            partial = next(row[10] for row in rows if extractText(row[4]) == "A")
+            self.assertEqual(partial.getAttribute("valuetype"), "float")
+            self.assertEqual(partial.getAttribute("value"), "2.0")
+            self.assertIn("ROUND", partial.getAttribute("formula"))
             with (
                 patch.object(window, "_document_export_initial_path", return_value=target),
                 patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),
@@ -3426,9 +3448,14 @@ class BudgetQtWindowTests(unittest.TestCase):
                     tables = load(str(target)).spreadsheet.getElementsByType(Table)
                     index = 1 if report == "Presupuesto mediciones" else 0
                     report_rows = [row.getElementsByType(TableCell) for row in tables[index].getElementsByType(TableRow)]
-                    self.assertEqual([extractText(row[0]) for row in report_rows[1:3]], ["P1", ""])
+                    self.assertEqual(extractText(report_rows[1][0]), "Código")
+                    self.assertEqual(extractText(report_rows[2][1]), "Capítulo")
+                    self.assertEqual(extractText(report_rows[3][0]), "P1")
                     if report == "Presupuesto mediciones":
-                        self.assertEqual([extractText(row[0]) for row in report_rows[3:5]], ["P1", "P1"])
+                        self.assertEqual(
+                            [extractText(row[0]) for row in report_rows if extractText(row[1]) == "Partida"],
+                            ["P1", "P2", "P1", "P1"],
+                        )
             with (
                 patch.object(window, "_document_export_initial_path", return_value=target),
                 patch("budget_qt_window.QFileDialog.getSaveFileName", return_value=(str(target), "")),

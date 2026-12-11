@@ -120,7 +120,7 @@ from tools._shared.reference_pill import add_reference_pill
 from localization import LANGUAGES, set_language, translate
 from qt_localization import apply_button_language
 from odt_reports import write_report_odt
-from ods_export import write_ods
+from ods_export import economic_detail_sheet, write_ods
 from tool_loader import discover_tools
 from reference_search import load_reference_entries
 from collaborative_storage import (
@@ -4472,28 +4472,7 @@ class BudgetMainWindow(QMainWindow):
                     "chapter_columns": (0,),
                     "number_formats": {4: 4, 5: 2, 6: 2},
                 },
-                {
-                    "name": "Mediciones",
-                    "rows": [
-                        ["Código", "Comentario", "Uds", "Largo", "Ancho", "Alto", "K", "Parcial"],
-                        *[
-                            [
-                                item.code, line.comment, line.units, line.length,
-                                line.width, line.height, line.k, line.partial,
-                            ]
-                            for item in self.budget_items
-                            for line in item.measurement_lines
-                        ],
-                    ],
-                    "header": True,
-                    "band_column": 0,
-                    "row_groups": [
-                        index for index, item in enumerate(self.budget_items)
-                        for _line in item.measurement_lines
-                    ],
-                    "repeat_columns": (0,),
-                    "number_formats": {2: 4, 3: 4, 4: 4, 5: 4, 6: 4, 7: 4},
-                },
+                self._economic_detail_sheet(),
             ])
         except (OSError, ValueError, ImportError) as exc:
             QMessageBox.critical(self, "No se pudo exportar", str(exc))
@@ -4540,6 +4519,22 @@ class BudgetMainWindow(QMainWindow):
                         writer.writerow([*prefix, *row])
         else:
             raise ValueError(f"Formato de exportación desconocido: {file_format}")
+
+    def _economic_detail_sheet(self, include_components: bool = False) -> dict:
+        """Prepara las partidas agrupadas para el formato económico ODS."""
+        chapters = list(dict.fromkeys([
+            *self.chapter_order, *(item.chapter for item in self.budget_items),
+        ]))
+        groups = [
+            (code, self._chapter_title(code),
+             [item for item in self.budget_items if item.chapter == code])
+            for code in chapters
+        ]
+        return economic_detail_sheet(
+            [group for group in groups if group[2]],
+            self._report_components if include_components else None,
+            self._budget_concept_type if include_components else None,
+        )
 
     def export_measurements_csv(self) -> None:
         """Exporta las mediciones editables a CSV."""
@@ -4590,6 +4585,14 @@ class BudgetMainWindow(QMainWindow):
                  if file_format == "ods" else "CSV (*.csv)"),
             )
         if not path:
+            return
+        if report == "Descompuestos" and file_format == "ods":
+            try:
+                write_ods(Path(path), [self._economic_detail_sheet(include_components=True)])
+            except (ImportError, OSError, ValueError) as exc:
+                QMessageBox.critical(self, "No se pudo exportar", str(exc))
+                return
+            self._set_status(f"{report} exportados a {path}")
             return
         resources = report == "Recursos"
         headers = (
@@ -4695,6 +4698,17 @@ class BudgetMainWindow(QMainWindow):
                  if file_format == "ods" else "CSV (*.csv)"),
             )
         if not path:
+            return
+
+        if file_format == "ods" and report in ("Mediciones", "Descompuestos"):
+            try:
+                write_ods(Path(path), [
+                    self._economic_detail_sheet(include_components=report == "Descompuestos")
+                ])
+            except (ImportError, OSError, ValueError) as exc:
+                QMessageBox.critical(self, "No se pudo exportar", str(exc))
+                return
+            self._set_status(f"{report} exportado a {path}")
             return
 
         chapters = list(dict.fromkeys([
@@ -4946,6 +4960,8 @@ class BudgetMainWindow(QMainWindow):
             ])
 
         try:
+            if report == "Presupuesto mediciones" and file_format == "ods":
+                sheets[1] = self._economic_detail_sheet()
             self._write_spreadsheet(Path(path), sheets, file_format)
         except (ImportError, OSError, ValueError) as exc:
             QMessageBox.critical(self, "No se pudo exportar", str(exc))
