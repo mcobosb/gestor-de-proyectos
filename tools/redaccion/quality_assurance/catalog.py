@@ -106,7 +106,7 @@ def load_catalog() -> tuple[CatalogEntry, ...]:
         
         normalized_headers = {_normalized(h): h for h in reader.fieldnames}
         
-        test_number = len([e for e in entries if e.identifier.startswith("PAC-")])
+        test_number = 0
         for row in reader:
             name = row.get(normalized_headers.get(_normalized("Nombre del Ensayo"), ""), "").strip()
             if not name:

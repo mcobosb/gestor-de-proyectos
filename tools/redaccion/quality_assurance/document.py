@@ -54,7 +54,7 @@ TABLES = {
     ),
     "{{tabla_frecuencias}}": (
         "Frecuencias orientativas y criterios de aceptación",
-        ("Familia de UO", "Ensayo / prueba", "Frecuencia orientativa", "Criterio de aceptación"),
+        ("Unidad de obra", "Ensayo / prueba", "Frecuencia revisada", "Criterio de aceptación"),
         (1.3, 1.7, 1.7, 2.4), (),
     ),
     "{{tabla_ensayos}}": (
@@ -298,7 +298,6 @@ def write_document(app, target: Path, rows: list[dict]) -> None:
     settings = app.report_settings
     currency = currency_label(settings.currency, settings.custom_currency)
     units = work_units(app.budget_items)
-    all_rows = [row for row in rows if str(row.get("name", "")).strip()]
     rows = validate_rows([row for row in rows if row.get("included", True)], units)
     rows = [row | {"criteria": correct_legacy_slip_criteria(row.get("trial", ""), row["criteria"])}
             for row in rows]
@@ -341,15 +340,14 @@ def write_document(app, target: Path, rows: list[dict]) -> None:
         budget = "Las partidas de este plan aún no se han incorporado al presupuesto."
     markdown = markdown.replace("{{detalles_catalogo}}", _control_details(rows, units, currency, generic_details))
     markdown = markdown.replace("{{controles_pendientes}}", "")
-    markdown = markdown.replace("{{ensayos_proyecto}}", _test_sheets(all_rows, units))
+    markdown = markdown.replace("{{ensayos_proyecto}}", _test_sheets(rows, units))
     blocks = text_blocks(markdown.replace("{{presupuesto_control}}", budget), preserve_links=True)
     data = {
-        "{{matriz_controles}}": _matrix_rows(all_rows, units, currency, generic_details),
+        "{{matriz_controles}}": _matrix_rows(rows, units, currency, generic_details),
         "{{tabla_frecuencias}}": [
-            [label, TRIALS[key].name, TRIALS[key].frequency, TRIALS[key].criteria]
-            for key, label in (("density", "Suelos y zanjas"), ("plate", "Suelos y explanadas"),
-                               ("concrete", "Hormigones"), ("asphalt", "Mezclas bituminosas"),
-                               ("paint", "Pintura vial"))
+            [f"{units[row['unit_id']].code} — {units[row['unit_id']].summary}",
+             _project_control_name(row), row["frequency"], row["criteria"]]
+            for row in rows
         ],
         "{{tabla_ensayos}}": [
             [f"{units[row['unit_id']].code} — {units[row['unit_id']].summary}",

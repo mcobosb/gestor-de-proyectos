@@ -8,7 +8,8 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from pypdf import PdfReader
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from budget_core import ProjectItem
@@ -131,6 +132,7 @@ class QualityAssuranceTests(unittest.TestCase):
                     "Ámbito: Elementos y pavimentos de hormigón.",
                     "Ámbito: Hormigón personalizado.",
                 )
+                source += "\n\n{{tabla_frecuencias}}\n\n{{tabla_ensayos}}\n"
                 write_markdown(archive, "05_ensayos.md", source, _signature(archive))
                 window.library_sources["quality_assurance"] = str(archive)
                 window.budget_items = [
@@ -180,23 +182,37 @@ class QualityAssuranceTests(unittest.TestCase):
                     self.assertIn("https://www.une.org/encuentra-tu-norma/busca-tu-norma/norma/?c=N0063378", links)
                     matrix_text = text.split("8. MATRIZ DE CONTROLES DE CALIDAD DEL PROYECTO")[-1]
                     matrix_text = matrix_text.split("9. FICHAS TÉCNICAS DE ENSAYOS", 1)[0]
-                    for expected in ("C-01", "C-02", "C-03", "Pavimentos Urbanos", "Frecuencia:",
+                    for expected in ("C-01", "C-02", "Frecuencia:",
                                      "Criterio:", "N.º:", "Base:", "Precio unitario:", "Referencia de precio:",
-                                     "Ensayos e inspecciones:", "Registros:", "≥ 6%", "≤ 20-23 mm"):
+                                     "Ensayos e inspecciones:", "Registros:"):
                         self.assertIn(expected, matrix_text)
+                    for excluded in ("C-03", "Pavimentos Urbanos", "Pavimento de adoquines"):
+                        self.assertNotIn(excluded, matrix_text)
                     self.assertNotIn("PAC-16", text)
                     self.assertNotIn("PAC-50", text)
+                    self.assertNotIn("Pavimento de adoquines", text)
                     self.assertNotIn("pendiente de revisión", matrix_text.casefold())
                     self.assertNotIn("$", matrix_text)
                     sheet_text = text.split("9. FICHAS TÉCNICAS DE ENSAYOS")[-1]
-                    for expected in ("ENS-19", "ENS-01", "ENS-02", "ENS-03",
-                                     "C-03", "C-02", "no incorpora otro ensayo",
+                    for expected in ("ENS-01", "ENS-02", "ENS-03",
+                                     "C-02", "no incorpora otro ensayo",
                                      "Parámetro medido", "Momento y punto de toma",
-                                     "Motivo de rechazo", "Protocolo y contraprueba",
-                                     "clase 1, 15 < Rd ≤ 35", "clase 2, 35 < Rd ≤ 45"):
+                                     "Motivo de rechazo", "Protocolo y contraprueba"):
                         self.assertIn(expected, sheet_text)
-                    self.assertEqual(sheet_text.count("ENS-19 —"), 1)
+                    self.assertNotIn("ENS-19 —", sheet_text)
+                    self.assertNotIn("C-03", sheet_text)
                     self.assertNotIn("ENS-25 —", sheet_text)
+                    for excluded in ("glorieta", "isleta", "calzada anular"):
+                        self.assertNotIn(excluded, text.casefold())
+                pending["included"] = True
+                target = Path(folder) / "seleccionado.odt"
+                window.report_settings.output_format = "odt"
+                write_document(window, target, [concrete, pac, pending])
+                with ZipFile(target) as document:
+                    selected_text = " ".join(ET.fromstring(document.read("content.xml")).itertext())
+                self.assertIn("Pavimentos Urbanos", selected_text)
+                self.assertIn("ENS-19", selected_text)
+                self.assertIn("C-03", selected_text)
             finally:
                 window.is_dirty = False
                 window.close()
@@ -241,6 +257,111 @@ class QualityAssuranceTests(unittest.TestCase):
                 self.assertEqual(window.quality_assurance_state["rows"][0]["criteria"], old)
             finally:
                 for dialog in dialogs:
+                    dialog.close()
+                window.is_dirty = False
+                window.close()
+                qt.processEvents()
+
+    def test_checkbox_toggles_from_anywhere_in_its_cell(self):
+        """Permite marcar y desmarcar clicando tanto el indicador como la celda."""
+        from tools.redaccion.quality_assurance.qt_window import QualityWindow
+
+        qt = QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as folder, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(folder)
+        ), patch("budget_qt_window.apply_theme"):
+            window = BudgetMainWindow()
+            dialog = None
+            try:
+                window.budget_items = [
+                    ProjectItem("SOL", "01#", "m²", "Solera de hormigón", 185.15,
+                                text="Solera de 10 cm de espesor.")
+                ]
+                dialog = QualityWindow(window)
+                dialog.show()
+                qt.processEvents()
+                item = dialog.table.item(0, 0)
+                cell = dialog.table.visualItemRect(item)
+                QTest.mouseClick(
+                    dialog.table.viewport(), Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier, cell.center(),
+                )
+                self.assertEqual(item.checkState(), Qt.CheckState.Unchecked)
+                QTest.mouseClick(
+                    dialog.table.viewport(), Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier, QPoint(cell.left() + 4, cell.center().y()),
+                )
+                self.assertEqual(item.checkState(), Qt.CheckState.Checked)
+            finally:
+                if dialog is not None:
+                    dialog.close()
+                window.is_dirty = False
+                window.close()
+                qt.processEvents()
+
+    def test_inserted_plan_allows_confirming_pac_selection_only(self):
+        """Permite cambiar la selección PAC sin editar las partidas ya insertadas."""
+        from tools.redaccion.quality_assurance.plan import SOURCE
+        from tools.redaccion.quality_assurance.qt_window import QualityWindow
+
+        qt = QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as folder, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(folder)
+        ), patch("budget_qt_window.apply_theme"), patch.object(
+            QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes
+        ), patch.object(QMessageBox, "warning") as warning:
+            window = BudgetMainWindow()
+            dialog = None
+            try:
+                window.budget_items = [ProjectItem(
+                    "SOL", "01#", "m²", "Solera de hormigón", 185.15,
+                    text="Solera de 10 cm de espesor.",
+                )]
+                dialog = QualityWindow(window)
+                for row in range(dialog.table.rowCount()):
+                    dialog.table.item(row, 6).setText("10")
+                window.quality_assurance_state = {"rows": dialog.rows()}
+                dialog.reviewed = True
+                window.budget_items.append(
+                    ProjectItem("CC-001", "CALIDAD#", "ud", "Ensayo", source=SOURCE)
+                )
+                dialog.refresh_actions()
+                dialog.show()
+                qt.processEvents()
+                included_index = next(
+                    row for row in range(dialog.table.rowCount())
+                    if dialog.table.item(row, 0).checkState() == Qt.CheckState.Checked
+                )
+                excluded_index = next(
+                    row for row in range(dialog.table.rowCount())
+                    if dialog.table.item(row, 0).checkState() == Qt.CheckState.Unchecked
+                )
+                self.assertTrue(dialog.table.isEnabled())
+                self.assertFalse(dialog.table.item(included_index, 1).flags() & Qt.ItemFlag.ItemIsEnabled)
+                self.assertEqual(dialog.review_button.text(), "Confirmar selección PAC")
+                include_item = dialog.table.item(excluded_index, 0)
+                include_cell = dialog.table.visualItemRect(include_item)
+                QTest.mouseClick(
+                    dialog.table.viewport(), Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier, include_cell.center(),
+                )
+                self.assertEqual(include_item.checkState(), Qt.CheckState.Checked)
+                exclude_item = dialog.table.item(included_index, 0)
+                exclude_cell = dialog.table.visualItemRect(exclude_item)
+                QTest.mouseClick(
+                    dialog.table.viewport(), Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier, exclude_cell.center(),
+                )
+                self.assertEqual(exclude_item.checkState(), Qt.CheckState.Unchecked)
+                dialog.review()
+                warning.assert_not_called()
+                self.assertTrue(window.quality_assurance_state["rows"][excluded_index]["included"])
+                self.assertFalse(window.quality_assurance_state["rows"][included_index]["included"])
+                self.assertTrue(dialog.export_button.isEnabled())
+                self.assertFalse(dialog.insert_button.isEnabled())
+                self.assertEqual(len(window.budget_items), 2)
+            finally:
+                if dialog is not None:
                     dialog.close()
                 window.is_dirty = False
                 window.close()
@@ -472,6 +593,8 @@ class QualityAssuranceTests(unittest.TestCase):
         self.assertEqual(sum(identifier.startswith("PAC-") for identifier in by_id), 68)
         self.assertEqual(sum(identifier.startswith("ENS-") for identifier in by_id), 31)
         self.assertIn("Zahorras", by_id["PAC-30"].label)
+        self.assertIn("Asentamiento en Cono de Abrams", by_id["ENS-01"].label)
+        self.assertIn("Resistencia a Compresión", by_id["ENS-03"].label)
         self.assertIn("UNE-EN 16165", by_id["ENS-19"].reference)
         for summary, expected in (
             ("Subbase granular de zahorra artificial", "PAC-30"),
@@ -500,9 +623,49 @@ class QualityAssuranceTests(unittest.TestCase):
                 content = archive.read(name)
                 self.assertEqual(content, source)
                 revisions, _remainder = read_revisions(content.decode("utf-8-sig"))
-                self.assertEqual(len(revisions), 5 if name.startswith("05_") else
-                                 4 if name.startswith("09_") else
-                                 3 if name.startswith(("06_", "08_")) else 2)
+                self.assertEqual(len(revisions), 5 if name.startswith(("05_", "09_")) else
+                                 4 if name.startswith("08_") else
+                                 3 if name.startswith(("02_", "06_", "07_")) else 2)
+
+    def test_saved_slip_trials_are_removed_from_lifting_work(self):
+        """Retira PAC-50 obsoleto del levantado y conserva el pavimento nuevo."""
+        from tools.redaccion.quality_assurance.qt_window import QualityWindow
+
+        qt = QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as folder, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(folder)
+        ), patch("budget_qt_window.apply_theme"), patch.object(
+            QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes
+        ):
+            window = BudgetMainWindow()
+            dialog = None
+            try:
+                lifted = ProjectItem("LEV", "01#", "m²", "Levantado de solado con adoquines", 100)
+                new = ProjectItem("NEW", "01#", "m²", "Solado con adoquines nuevos", 100)
+                window.budget_items = [lifted, new]
+                entry = get_catalog_entry("PAC-50")
+                base_row = {
+                    "trial": "PAC-50", "name": entry.label, "frequency": entry.frequency,
+                    "count": "1", "criteria": entry.criteria, "price": "10",
+                    "reference": entry.reference, "included": True,
+                }
+                window.quality_assurance_state = {"rows": [
+                    base_row | {"unit_id": item.storage_id, "snapshot": unit_snapshot(item)}
+                    for item in (lifted, new)
+                ]}
+                dialog = QualityWindow(window)
+                self.assertEqual(dialog.table.rowCount(), 1)
+                self.assertEqual(dialog.rows()[0]["unit_id"], new.storage_id)
+                self.assertFalse(dialog.reviewed)
+                dialog.review()
+                self.assertEqual(len(window.quality_assurance_state["rows"]), 1)
+                self.assertEqual(window.quality_assurance_state["rows"][0]["unit_id"], new.storage_id)
+            finally:
+                if dialog is not None:
+                    dialog.close()
+                window.is_dirty = False
+                window.close()
+                qt.processEvents()
 
     def test_manual_catalog_add(self):
         """Añade una ficha seleccionada con su referencia y detalle."""
@@ -761,7 +924,7 @@ class QualityAssuranceTests(unittest.TestCase):
                 qt.processEvents()
 
     def test_export_contains_project_controls_and_related_tests(self):
-        """Incluye ambas clases de fila y señala las unidades desactualizadas."""
+        """Excluye controles no seleccionados y sus fichas técnicas."""
         qt = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as folder, patch(
             "budget_qt_window.user_data_directory", return_value=Path(folder)
@@ -798,12 +961,13 @@ class QualityAssuranceTests(unittest.TestCase):
                     matrix = text.split("8. MATRIZ DE CONTROLES DE CALIDAD DEL PROYECTO")[-1]
                     matrix, sheets = matrix.split("9. FICHAS TÉCNICAS DE ENSAYOS", 1)
                     self.assertIn("C-01", matrix)
-                    self.assertIn("C-02", matrix)
-                    self.assertIn("Actualizar los datos de la unidad y su cantidad", matrix)
+                    self.assertNotIn("C-02", matrix)
+                    self.assertNotIn("EXC", matrix)
+                    self.assertNotIn("Actualizar los datos de la unidad y su cantidad", matrix)
                     self.assertNotIn("pendiente de revisión", matrix.casefold())
                     self.assertNotIn("PAC-33", text)
                     self.assertNotIn("PAC-34", text)
-                    self.assertIn("ENS-09", sheets)
+                    self.assertNotIn("ENS-09", sheets)
                     self.assertIn("ENS-14", sheets)
                     self.assertIn("no incorpora otro ensayo", sheets)
                     self.assertEqual(sheets.count("ENS-14 —"), 1)
@@ -997,7 +1161,7 @@ class QualityAssuranceTests(unittest.TestCase):
                 with ZipFile(report) as document:
                     text = " ".join(ET.fromstring(document.read("content.xml")).itertext())
                 for expected in ("Control personalizado", "Ensayos personalizados", "Texto propio.",
-                                 "C-02", "ENS-14"):
+                                 "C-01", "ENS-14"):
                     self.assertIn(expected, text)
                 self.assertEqual(read_markdown(archive, "08_catalogo_pac.md"),
                                  "# Control personalizado\n\nTexto propio.\n")
@@ -1079,7 +1243,8 @@ class QualityAssuranceTests(unittest.TestCase):
                                 for page in pages for annotation in page.get("/Annots", [])
                                 if (action := annotation.get_object().get("/A")) and action.get("/URI")
                             }
-                        self.assertIn("https://www.boe.es/buscar/act.php?id=BOE-A-2003-22787", links)
+                        from tools._shared.normative_links import LAW_URLS
+                        self.assertIn(LAW_URLS["PG-3"], links)
                         normalized = " ".join(text.split())
                         for expected in ("ANEJO Nº 17", "Tabla 1.", "ASF", "321,00", "Texto revisado en la ficha.",
                                          "Base:",

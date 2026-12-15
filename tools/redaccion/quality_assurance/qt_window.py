@@ -20,7 +20,8 @@ from .catalog import correct_legacy_slip_criteria, get_catalog_entry, load_catal
 from .document import DOCUMENTS, LIBRARY_PATH, write_document
 from .plan import (
     PARTIAL_EQUIVALENTS, PARTIAL_TRIALS, TRIALS, applicable_trials, apply_quantity_proposal,
-    describe_price_source, has_inserted, insert_budget, quantity_proposal, unit_snapshot, validate_rows, work_units,
+    describe_price_source, has_inserted, insert_budget, is_lifting_work, normalized, quantity_proposal,
+    unit_snapshot, validate_rows, work_units,
 )
 from .pricing import estimate_empty_price, price_candidates
 
@@ -40,19 +41,6 @@ class QualityWindow(QDialog):
         self.setWindowTitle(TOOL_LABEL)
         self.resize(1250, 690)
         layout = QVBoxLayout(self)
-        note = QLabel(
-            "Revisa las UO, la frecuencia, el número de ensayos y los criterios del pliego. "
-            "Los precios se introducen sin costes indirectos y solo son obligatorios para insertar. "
-            "Las coincidencias del catálogo aparecen desmarcadas; confirma su aplicabilidad. "
-            "Los precios orientativos pueden cubrir solo parte del control; consulta su alcance en la celda. "
-            "Las frecuencias y tolerancias del libro son orientativas y no acreditan cumplimiento normativo. "
-            "Completar propuestas recalcula todas las cantidades, incluso las desmarcadas. "
-            "Si faltan datos se propone 1 provisional; consulta la explicación en la celda N.º. "
-            "Las entregas de hormigón se estiman con 6 m³ y no equivalen necesariamente a amasadas. "
-            "Los ensayos desglosados pueden solaparse con su control PAC."
-        )
-        note.setWordWrap(True)
-        layout.addWidget(note)
         top = QHBoxLayout()
         library = QPushButton("Editar fichas del anejo…")
         library.clicked.connect(self.open_library)
@@ -103,6 +91,9 @@ class QualityWindow(QDialog):
         for column, width in enumerate((65, 220, 210, 165, 65, 260, 120, 180)):
             self.table.setColumnWidth(column, width)
         self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self._check_state_on_press: tuple[int, Qt.CheckState] | None = None
+        self.table.cellPressed.connect(self._remember_check_state)
+        self.table.cellClicked.connect(self._toggle_check_if_needed)
         self.table.itemChanged.connect(self.invalidate)
         layout.addWidget(self.table, 1)
         self.status = QLabel()
@@ -124,14 +115,48 @@ class QualityWindow(QDialog):
         if saved:
             self.table.blockSignals(True)
             estimated = False
+            obsolete_slip_rows = False
             for row in saved:
+                if self._is_inapplicable_slip_row(row):
+                    obsolete_slip_rows = True
+                    continue
                 estimated = self.append_row(row) or estimated
             self.table.blockSignals(False)
-            self.reviewed = not estimated
+            self.reviewed = not estimated and not obsolete_slip_rows
         else:
             self.suggest()
         self.refresh_actions()
         app.budget_refreshed.connect(self.refresh_actions)
+
+    def _remember_check_state(self, row: int, column: int) -> None:
+        """Guarda el estado previo para ampliar el área de clic de la casilla."""
+        self._check_state_on_press = None
+        if column == 0:
+            item = self.table.item(row, column)
+            if item is not None:
+                self._check_state_on_press = (row, item.checkState())
+
+    def _toggle_check_if_needed(self, row: int, column: int) -> None:
+        """Alterna la casilla si el clic fue en la celda y no en el indicador."""
+        pressed = self._check_state_on_press
+        self._check_state_on_press = None
+        if column != 0 or pressed is None or pressed[0] != row:
+            return
+        item = self.table.item(row, column)
+        if item is not None and item.checkState() == pressed[1]:
+            item.setCheckState(
+                Qt.CheckState.Unchecked if pressed[1] == Qt.CheckState.Checked else Qt.CheckState.Checked
+            )
+
+    def _is_inapplicable_slip_row(self, row: dict) -> bool:
+        """Detecta resbaladicidad propuesta para trabajos de levantado."""
+        item = work_units(self.app.budget_items).get(row.get("unit_id"))
+        if item is None or not is_lifting_work(item):
+            return False
+        return (
+            row.get("trial") in {"PAC-50", "ENS-19"}
+            or "resbaladicidad" in normalized(str(row.get("name", "")))
+        )
 
     def append_row(self, row: dict) -> bool:
         """Añade una fila con referencia estable a la partida de origen."""
@@ -256,7 +281,7 @@ class QualityWindow(QDialog):
     def suggest(self) -> None:
         """Completa candidatos y recalcula todas las cantidades, incluidas las desmarcadas."""
         units = work_units(self.app.budget_items)
-        saved = self.rows()
+        saved = [row for row in self.rows() if not self._is_inapplicable_slip_row(row)]
         existing = {(row["unit_id"], row.get("trial")) for row in saved}
         self.table.blockSignals(True)
         self.table.setRowCount(0)
@@ -359,8 +384,24 @@ class QualityWindow(QDialog):
         self.add_catalog_button.setEnabled(not inserted and bool(units) and self.catalog.count() > 0)
         self.remove_button.setEnabled(not inserted)
         self.price_button.setEnabled(not inserted and bool(units))
-        self.review_button.setEnabled(not inserted)
-        self.table.setEnabled(not inserted)
+        self.review_button.setEnabled(True)
+        self.review_button.setText("Confirmar selección PAC" if inserted else "Confirmar revisión")
+        self.table.setEnabled(True)
+        blocked = self.table.blockSignals(True)
+        try:
+            for row in range(self.table.rowCount()):
+                for column in range(1, self.table.columnCount()):
+                    item = self.table.item(row, column)
+                    if item is not None:
+                        flags = item.flags()
+                        updated = (
+                            flags & ~Qt.ItemFlag.ItemIsEnabled if inserted
+                            else flags | Qt.ItemFlag.ItemIsEnabled
+                        )
+                        if flags != updated:
+                            item.setFlags(updated)
+        finally:
+            self.table.blockSignals(blocked)
         approved = [row for row in self.rows() if row["included"]]
         current = self.reviewed and bool(approved) and all(
             row["unit_id"] in units and row["snapshot"] == unit_snapshot(units[row["unit_id"]])
@@ -371,8 +412,14 @@ class QualityWindow(QDialog):
         )
         self.export_button.setEnabled(current)
         self.insert_button.setEnabled(not inserted and current and all(row["price"].strip() for row in approved))
-        self.status.setText("Ensayos ya incorporados; guarda el proyecto para conservarlos." if inserted else
-                            "Plan revisado." if current else "Pendiente de revisión.")
+        if inserted:
+            self.status.setText(
+                "Selección PAC revisada. Las partidas del presupuesto no cambian; guarda el proyecto."
+                if current else
+                "Ensayos ya incorporados. Ajusta «Incluir» para el PAC y confirma la selección."
+            )
+        else:
+            self.status.setText("Plan revisado." if current else "Pendiente de revisión.")
         if current and not inserted and not self.insert_button.isEnabled():
             self.status.setText("Plan revisado. Completa los precios y confirma de nuevo para insertar.")
 
@@ -403,11 +450,15 @@ class QualityWindow(QDialog):
                 "Las cantidades automáticas son orientativas. Los valores provisionales y las entregas "
                 "estimadas de hormigón deben revisarse conforme al proyecto y su pliego.\n\n"
             )
-        answer = QMessageBox.question(
-            self, TOOL_LABEL,
-            warning + "¿Has comprobado que los ensayos, cantidades y criterios de aceptación "
-            "se ajustan al proyecto y su pliego?",
+        inserted = has_inserted(self.app.budget_items)
+        question = (
+            "¿Confirmas la selección de ensayos que se incluirán en el anejo PAC? "
+            "Esto no modifica las partidas ya incorporadas al presupuesto."
+            if inserted else
+            "¿Has comprobado que los ensayos, cantidades y criterios de aceptación "
+            "se ajustan al proyecto y su pliego?"
         )
+        answer = QMessageBox.question(self, TOOL_LABEL, warning + question)
         if answer == QMessageBox.StandardButton.Yes:
             self.app.quality_assurance_state = {"rows": rows}
             self.reviewed = True

@@ -114,11 +114,17 @@ def normalized(text: str) -> str:
                    if not unicodedata.combining(char))
 
 
+def is_lifting_work(item: ProjectItem) -> bool:
+    """Identifica operaciones de levantado de pavimentos existentes."""
+    return bool(re.search(r"\b(?:levantado|levantada)\b", normalized(item.summary)))
+
+
 def applicable_trials(item: ProjectItem) -> list[str]:
     """Detecta candidatos conservadores en la descripción; no certifica su aplicabilidad."""
     text = normalized(item.summary)
     if (item.source.startswith("SS:")
-            or re.search(r"\b(?:demolicion|demoler|derribo|retirada|levantado|levantada|fresado|transporte|vertido)\b", text)
+            or re.search(r"\b(?:demolicion|demoler|derribo|retirada|fresado|transporte|vertido)\b", text)
+            or is_lifting_work(item)
             or re.search(r"\bcorte\b.*\bpavimento\b", text)
             or re.search(r"\b(?:tratamiento|gestion)\s+de\s+(?:rcs|rcd|residuos)\b", text)):
         return []
