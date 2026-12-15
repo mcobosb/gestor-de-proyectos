@@ -10,6 +10,7 @@ from xml.etree import ElementTree
 
 from budget_reports import report_output_format
 from tools._shared.document_layout import (
+    TABLE_ALTERNATE_BACKGROUND,
     TABLE_BORDER_COLOR,
     add_odt_blue_table_cells,
     add_odt_blue_table_headers,
@@ -26,7 +27,8 @@ GANTT_PALETTE = (
     "#1f77b4", "#e4572e", "#29a19c", "#f3a712", "#7b5ea7",
     "#2e86ab", "#c03221", "#5c946e", "#a23b72", "#3d5a80",
 )
-_MAX_TIMELINE_PERIODS = 10
+_MAX_TIMELINE_PERIODS = 24
+GRID_COLOR = "#D5DDEA"
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,7 @@ def _dated_activities(activities: list[PlanActivity]) -> list[tuple[PlanActivity
 
 
 def _timeline_periods(start: date, end: date, scale: int) -> list[_TimelinePeriod]:
-    """Divide el calendario en un máximo de diez tramos legibles."""
+    """Divide el calendario en tramos legibles, hasta un máximo de veinticuatro."""
     timeline_start = start - timedelta(days=start.weekday()) if scale == 7 else start
     total_days = (end - timeline_start).days + 1
     if scale == 7:
@@ -132,17 +134,14 @@ def _format_quantity(value: float) -> str:
 def _describe_duration(
     dated: list[tuple[PlanActivity, date, date]],
 ) -> str:
-    """Resume el plazo total y la actividad de mayor duración."""
+    """Resume el plazo total calculado."""
     start = min(record[1] for record in dated)
     end = max(record[2] for record in dated)
     working_days = max(activity.finish_offset for activity, _, _ in dated)
     natural_days = (end - start).days + 1
-    longest = max((activity for activity, _, _ in dated), key=lambda activity: activity.duration)
     return (
         f"La duración total calculada es de {working_days} días laborables "
-        f"({natural_days} días naturales), desde {start:%d/%m/%Y} hasta {end:%d/%m/%Y}. "
-        f"La actividad de mayor duración es «{longest.code} — {longest.summary}», "
-        f"con {longest.duration} días laborables."
+        f"({natural_days} días naturales), desde {start:%d/%m/%Y} hasta {end:%d/%m/%Y}."
     )
 
 
@@ -150,6 +149,14 @@ def _light_color(color: str) -> str:
     """Aclara el color de capítulo para distinguir sus celdas descriptivas."""
     values = [int(color[index:index + 2], 16) for index in (1, 3, 5)]
     return "#" + "".join(f"{round(value * 0.18 + 255 * 0.82):02X}" for value in values)
+
+
+def _bar_color(color: str, is_chapter: bool) -> str:
+    """Usa el color pleno en capítulos y un tono más suave en sus partidas."""
+    if is_chapter:
+        return color
+    values = [int(color[index:index + 2], 16) for index in (1, 3, 5)]
+    return "#" + "".join(f"{round(value * 0.6 + 255 * 0.4):02X}" for value in values)
 
 
 def _write_odt_chart(document, rows: list[_ChartRow], periods: list[_TimelinePeriod]) -> None:
@@ -160,24 +167,77 @@ def _write_odt_chart(document, rows: list[_ChartRow], periods: list[_TimelinePer
     add_odt_blue_table_cells(document, "Planning")
     add_odt_blue_table_headers(document, "Planning", centered=True)
 
-    def add_cell_style(name: str, background: str) -> None:
+    def add_cell_style(name: str, background: str, padding: str = "1pt", **borders: str) -> str:
         """Crea un estilo ODF de celda con fondo y bordes de cuadrícula."""
         if any(style.get(_tag("style:name")) == name for style in document.automatic_styles):
-            return
+            return name
         style = ElementTree.SubElement(document.automatic_styles, _tag("style:style"), {
             _tag("style:name"): name,
             _tag("style:family"): "table-cell",
         })
-        ElementTree.SubElement(style, _tag("style:table-cell-properties"), {
+        properties = {
             _tag("fo:background-color"): background,
             _tag("fo:border"): f"0.5pt solid {TABLE_BORDER_COLOR}",
-            _tag("fo:padding"): "3pt",
+            _tag("fo:padding"): padding,
             _tag("style:vertical-align"): "middle",
-        })
+        }
+        for side, border in borders.items():
+            properties[_tag(f"fo:border-{side}")] = border
+        ElementTree.SubElement(style, _tag("style:table-cell-properties"), properties)
+        return name
 
     for index, color in enumerate(GANTT_PALETTE):
         add_cell_style(f"PlanningChapter{index}", _light_color(color))
-        add_cell_style(f"PlanningBar{index}", color)
+    backgrounds = {
+        "PlanningRowBlue": TABLE_ALTERNATE_BACKGROUND, "PlanningRowWhite": "#FFFFFF",
+    }
+    for name, background in backgrounds.items():
+        add_cell_style(name, background)
+    bar_text = ElementTree.SubElement(document.automatic_styles, _tag("style:style"), {
+        _tag("style:name"): "PlanningBarText", _tag("style:family"): "paragraph",
+        _tag("style:parent-style-name"): "TableText",
+    })
+    ElementTree.SubElement(bar_text, _tag("style:paragraph-properties"), {
+        _tag("fo:margin"): "0pt", _tag("fo:line-height"): "100%",
+    })
+    ElementTree.SubElement(bar_text, _tag("style:text-properties"), {_tag("fo:font-size"): "1pt"})
+    for name, parent in (("PlanningText", "TableText"), ("PlanningTextBold", "TableHeader")):
+        compact = ElementTree.SubElement(document.automatic_styles, _tag("style:style"), {
+            _tag("style:name"): name, _tag("style:family"): "paragraph",
+            _tag("style:parent-style-name"): parent,
+        })
+        ElementTree.SubElement(compact, _tag("style:paragraph-properties"), {
+            _tag("fo:margin"): "0pt", _tag("fo:line-height"): "100%",
+        })
+        ElementTree.SubElement(compact, _tag("style:text-properties"), {_tag("fo:font-size"): "7pt"})
+
+    def timeline_style(row_style: str, row: _ChartRow, index: int, is_bar: bool) -> tuple[str, str]:
+        """Devuelve celda y párrafo del eje: barra continua o cuadrícula suave."""
+        background = (
+            _light_color(GANTT_PALETTE[row.chapter_index % len(GANTT_PALETTE)])
+            if row.is_chapter else backgrounds[row_style]
+        )
+        key = f"{index}{'C' if row.is_chapter else 'A'}{background[1:]}"
+        if not is_bar:
+            return add_cell_style(
+                f"PlanningGrid{key}", background, "0pt",
+                left=f"0.25pt solid {GRID_COLOR}", right=f"0.25pt solid {GRID_COLOR}",
+            ), "PlanningBarText"
+        cell = add_cell_style(
+            f"PlanningBar{key}", background, "0pt", left="none", right="none",
+        )
+        color = _bar_color(GANTT_PALETTE[index], row.is_chapter)
+        paragraph_name = f"PlanningBarFill{color[1:]}{'C' if row.is_chapter else 'A'}"
+        if not any(style.get(_tag("style:name")) == paragraph_name for style in document.automatic_styles):
+            paragraph = ElementTree.SubElement(document.automatic_styles, _tag("style:style"), {
+                _tag("style:name"): paragraph_name, _tag("style:family"): "paragraph",
+                _tag("style:parent-style-name"): "PlanningBarText",
+            })
+            ElementTree.SubElement(paragraph, _tag("style:paragraph-properties"), {
+                _tag("fo:background-color"): color,
+                _tag("fo:line-height"): "6pt" if row.is_chapter else "5pt",
+            })
+        return cell, paragraph_name
 
     axis_style = ElementTree.SubElement(document.automatic_styles, _tag("style:style"), {
         _tag("style:name"): "PlanningAxis",
@@ -236,21 +296,19 @@ def _write_odt_chart(document, rows: list[_ChartRow], periods: list[_TimelinePer
         table_row = ElementTree.SubElement(table, _tag("table:table-row"))
         row_style = (
             f"PlanningChapter{row.chapter_index % len(GANTT_PALETTE)}"
-            if row.is_chapter else ("PlanningBlueCell" if row_index % 2 == 0 else "PlanningWhiteCell")
+            if row.is_chapter else ("PlanningRowBlue" if row_index % 2 == 0 else "PlanningRowWhite")
         )
         label = f"{row.label}\n{row.details}"
-        _append_odt_cell(table_row, label, row_style, "TableHeader" if row.is_chapter else "TableText")
+        _append_odt_cell(table_row, label, row_style, "PlanningTextBold" if row.is_chapter else "PlanningText")
         _append_odt_cell(
             table_row, row.measurement, row_style,
-            "TableHeader" if row.is_chapter else "TableText",
+            "PlanningTextBold" if row.is_chapter else "PlanningText",
         )
         for period in periods:
-            is_bar = row.covers(period)
-            style = (
-                f"PlanningBar{row.chapter_index % len(GANTT_PALETTE)}"
-                if is_bar else row_style
+            index = row.chapter_index % len(GANTT_PALETTE)
+            _append_odt_cell(
+                table_row, "", *timeline_style(row_style, row, index, row.covers(period)),
             )
-            _append_odt_cell(table_row, "", style, "TableText")
 
 
 def _append_odt_cell(parent, value: str, cell_style: str, paragraph_style: str) -> None:
@@ -310,16 +368,33 @@ def _pdf_chart_table(layout, rows: list[_ChartRow], periods: list[_TimelinePerio
     styles.extend([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN", (2, 0), (-1, -1), "CENTER"),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
     ])
     for row_index, row in enumerate(rows, start=1):
         color = GANTT_PALETTE[row.chapter_index % len(GANTT_PALETTE)]
+        bar_color = colors.HexColor(_bar_color(color, row.is_chapter))
+        background = colors.HexColor(
+            _light_color(color) if row.is_chapter
+            else TABLE_ALTERNATE_BACKGROUND if row_index % 2 else "#FFFFFF"
+        )
         if row.is_chapter:
             styles.append(("BACKGROUND", (0, row_index), (1, row_index), colors.HexColor(_light_color(color))))
         for period_index, period in enumerate(periods):
             if row.covers(period):
+                column = period_index + 2
+                cell = ((column, row_index), (column, row_index))
+                styles.extend((
+                    ("BACKGROUND", *cell, bar_color),
+                    ("LINEBEFORE", *cell, 0.5, bar_color),
+                    ("LINEAFTER", *cell, 0.5, bar_color),
+                    ("LINEABOVE", *cell, 6 if row.is_chapter else 8, background, 0),
+                    ("LINEBELOW", *cell, 6 if row.is_chapter else 8, background, 0),
+                ))
+            else:
                 styles.append((
-                    "BACKGROUND", (period_index + 2, row_index), (period_index + 2, row_index),
-                    colors.HexColor(color),
+                    "LINEBEFORE", (period_index + 2, row_index), (period_index + 2, row_index),
+                    0.25, colors.HexColor(GRID_COLOR),
                 ))
     table.setStyle(TableStyle(styles))
     return table
@@ -332,6 +407,7 @@ def write_planning_report(
     settings: ReportSettings,
     project_title: str,
     currency_formatter: Callable[[float], str],
+    annex_title: str | None = None,
 ) -> None:
     """Guarda el Gantt editable en ODT o PDF con la plantilla de informes."""
     from report_layout import ReportLayout
@@ -347,6 +423,7 @@ def write_planning_report(
     )
     description = _describe_duration(dated)
     title = "PLAN DE TRABAJO"
+    footer_title = annex_title or title
 
     output_format = report_output_format(target, settings.output_format)
     if output_format == "odt":
@@ -354,17 +431,21 @@ def write_planning_report(
 
         document = _new_report(
             title, project_title, settings, repeat_titles=False,
-            footer_title="Planificación", landscape=True, template_title="", paper_size="A3",
+            footer_title=footer_title, landscape=True, template_title=project_title, paper_size="A3",
         )
         add_odt_narrative_styles(document, "Planning", heading_levels=0)
-        document.table_caption("Calendario de actividades (diagrama de Gantt)")
+        document.table_caption(
+            "Calendario de actividades (diagrama de Gantt)",
+            body="PlanningBody", include_reference=False,
+        )
         _write_odt_chart(document, rows, periods)
+        document.paragraph("", "PlanningBody")
         document.paragraph(description, "PlanningBody")
         document.append_signature(settings)
         document.write(target)
         return
 
-    from reportlab.platypus import SimpleDocTemplate
+    from reportlab.platypus import SimpleDocTemplate, Spacer
     from reportlab.platypus.doctemplate import LayoutError
     from report_layout import LEFT_MARGIN, RIGHT_MARGIN
 
@@ -373,7 +454,7 @@ def write_planning_report(
         template_path=settings.template_path,
         logo_path=settings.master_logo_path,
         expediente=settings.expediente, repeat_titles=False,
-        footer_title="Planificación", landscape=True, paper_size="A3",
+        footer_title=footer_title, landscape=True, paper_size="A3",
     )
     top_margin = layout.top_margin("", "")
     bottom_margin = layout.bottom_margin()
@@ -383,9 +464,9 @@ def write_planning_report(
     )
     try:
         story = []
-        layout.add_data_table(story, "Calendario de actividades (diagrama de Gantt)",
-                              _pdf_chart_table(layout, rows, periods))
-        story.extend((layout.text(description), *layout.signature_block(settings)))
+        layout.table_caption(story, "Calendario de actividades (diagrama de Gantt)", include_reference=False)
+        story.append(_pdf_chart_table(layout, rows, periods))
+        story.extend((Spacer(1, 12), layout.text(description), *layout.signature_block(settings)))
         document.build(
             story,
             onFirstPage=lambda canvas, doc: layout.header(canvas, doc, title, project_title),

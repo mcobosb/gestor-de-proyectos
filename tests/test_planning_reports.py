@@ -77,7 +77,8 @@ class PlanningReportTests(unittest.TestCase):
         self.assertIn("P1", text)
         self.assertIn("P2", text)
         self.assertIn("8 días laborables (10 días naturales)", text)
-        self.assertIn("P2 — Actividad más larga", text)
+        self.assertNotIn("mayor duración", text)
+        self.assertNotIn("Véase la Tabla", text)
         self.assertIn("3 días laborables", text)
         self.assertEqual(second_column, ["MEDICIÓN / PEM", "800.00 €", "3,00 ud", "5,00 m"])
         header_cell_style = next(
@@ -97,7 +98,7 @@ class PlanningReportTests(unittest.TestCase):
             page_layout.attrib[f"{{{namespaces['style']}}}print-orientation"], "landscape",
         )
         self.assertTrue(any(
-            element.tag.endswith("}table-cell-properties")
+            element.tag.endswith("}paragraph-properties")
             and element.attrib.get("{urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0}background-color")
             == "#1f77b4"
             for element in content.iter()
@@ -160,6 +161,7 @@ class PlanningReportTests(unittest.TestCase):
                         _format_currency=lambda amount: f"{amount:.2f} €",
                     ),
                     recalculate=Mock(),
+                    _assigned_annex_title=Mock(return_value="ANEJO 21 - Plan de Obra"),
                     status=SimpleNamespace(setText=Mock()),
                 )
                 with (
@@ -179,6 +181,7 @@ class PlanningReportTests(unittest.TestCase):
                 writer.assert_called_once()
                 self.assertEqual(writer.call_args.args[0:2], (self.activities, self.params))
                 self.assertEqual(writer.call_args.args[3:5], (settings, "Proyecto de prueba"))
+                self.assertEqual(writer.call_args.kwargs["annex_title"], "ANEJO 21 - Plan de Obra")
                 self.assertEqual(writer.call_args.args[2].suffix, f".{output_format}")
 
     def test_long_pdf_schedule_preserves_all_rows_on_a3_pages(self):

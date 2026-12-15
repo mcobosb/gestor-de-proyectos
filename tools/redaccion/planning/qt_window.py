@@ -620,6 +620,19 @@ class PlanningWindowQt(QDialog):
         dialog = GanttPreviewDialogQt(self, png, pdf)
         dialog.exec()
 
+    def _assigned_annex_title(self) -> str | None:
+        """Obtiene el nombre del anejo asignado en la estructura documental, si existe."""
+        project = getattr(self.app, "project_path", None)
+        if project is None:
+            return None
+        from tools.redaccion.document_structure.generation import suggested_tool_annex_path
+
+        try:
+            assigned = suggested_tool_annex_path(Path(project), "planning")
+        except (OSError, ValueError):
+            return None
+        return assigned.stem if assigned is not None else None
+
     def save_plan_report(self) -> None:
         """Guarda la planificación en PDF u ODT."""
         selection = get_document_save_path(
@@ -647,6 +660,7 @@ class PlanningWindowQt(QDialog):
                 self.app.report_settings,
                 self.project_title,
                 self.app._format_currency,
+                annex_title=self._assigned_annex_title(),
             )
             temporary.replace(target)
             temporary = None
