@@ -282,7 +282,8 @@ class SafetyHealthStudyTests(unittest.TestCase):
                                  "{urn:oasis:names:tc:opendocument:xmlns:office:1.0}text")
                 nodes = list(body)
                 index = next(i for i, node in enumerate(nodes)
-                             if node.get("{urn:oasis:names:tc:opendocument:xmlns:text:1.0}name") == "ESSPlansContents")
+                             if any(item.get("{urn:oasis:names:tc:opendocument:xmlns:text:1.0}name")
+                                    == "ESSPlansContents" for item in node.iter()))
                 self.assertIn("PLANO Nº", "".join(nodes[index + 1].itertext()))
                 self.assertEqual(
                     nodes[index + 2].get("{urn:oasis:names:tc:opendocument:xmlns:text:1.0}style-name"),

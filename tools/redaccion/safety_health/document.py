@@ -2143,8 +2143,11 @@ def _append_odt_drawings(
             })
             insertion_index = next(
                 index + 1 for index, node in enumerate(body)
-                if node.tag == _tag("text:table-of-content")
-                and node.get(_tag("text:name")) == "ESSPlansContents"
+                if any(
+                    toc.get(_tag("text:name")) == "ESSPlansContents"
+                    for toc in (node, *node.findall(_tag("text:table-of-content")))
+                    if toc.tag == _tag("text:table-of-content")
+                )
             )
             needs_standard_page = not following_document and insertion_index < len(body)
             image_names = []
