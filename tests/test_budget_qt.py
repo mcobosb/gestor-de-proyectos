@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import csv
 import os
+from datetime import date
 from pathlib import Path
 import shutil
 import tempfile
@@ -2329,7 +2330,15 @@ class BudgetQtWindowTests(unittest.TestCase):
             window._open_tool("certifications")
             self.assertEqual(len(window._project_windows), 1)
             self.assertEqual(tool.table.rowCount(), 1)
-            self.assertEqual(tool.table.columnCount(), 52)
+            last_end = max(act.end_date for act in tool.activities)
+            self.assertEqual(
+                tool.months[-1].start,
+                date(last_end.year + (last_end.month + 5) // 12, (last_end.month + 5) % 12 + 1, 1),
+            )
+            self.assertEqual(tool.table.columnCount(), 4 + 2 * len(tool.months))
+            tool.margin_spin.setValue(0)
+            self.assertEqual(tool.months[-1].start, last_end.replace(day=1))
+            tool.margin_spin.setValue(6)
             month = tool.months[0]
             initial_next = tool.plan[0][1]
             tool.commit_certification(0, 0, str(tool.plan[0][0] - 25))
@@ -2399,7 +2408,7 @@ class BudgetQtWindowTests(unittest.TestCase):
             self.assertEqual(window.budget_items[0].measurement, 100)
             self.assertEqual(window.budget_items[0].certifications["2026-05-01"], 50)
             self.assertEqual(tool.months[0].key, "2026-05-01")
-            self.assertGreaterEqual(len(tool.months), 30)
+            self.assertGreaterEqual(len(tool.months), 7)
             self.assertTrue(tool.dirty)
             store = CollaborativeProjectStore.create_from_payload(
                 Path(directory) / "collaborative", window, ReportSettings()

@@ -58,6 +58,8 @@ def open_tool_qt(app) -> None:
 
 
 MONTHS_IN_PLAN = 24
+DEFAULT_MARGIN_MONTHS = 6
+MAX_MARGIN_MONTHS = 60
 
 
 @dataclass(frozen=True)

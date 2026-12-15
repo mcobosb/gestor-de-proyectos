@@ -190,7 +190,13 @@ class PlanningWindowQt(QDialog):
 
     def to_state(self) -> dict:
         """Serializa parámetros y relaciones con el formato compartido."""
+        previous = getattr(self.app, "planning_state", None) or {}
+        extra = (
+            {"certification_margin_months": previous["certification_margin_months"]}
+            if "certification_margin_months" in previous else {}
+        )
         return {
+            **extra,
             "params": {
                 "start": self.params.start.isoformat(),
                 "hours_per_day": self.params.hours_per_day,

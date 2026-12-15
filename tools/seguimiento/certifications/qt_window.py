@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -30,8 +31,11 @@ from budget_reports import CERTIFICATION_REPORT_NAMES, DEVIATION_REPORT_NAME, wr
 from odt_reports import write_certification_odt
 from qt_localization import get_document_save_path, native_dialogs_on_windows
 from tools._shared.reference_pill import add_reference_pill
-from tools._shared.scheduling import PlanParams, apply_saved_plan_state, build_activities
-from . import EconomicMonth, economic_months, planned_monthly_amounts, reconcile_certification
+from tools._shared.scheduling import PlanParams, apply_saved_plan_state, build_activities, schedule
+from . import (
+    DEFAULT_MARGIN_MONTHS, MAX_MARGIN_MONTHS, EconomicMonth, economic_months,
+    planned_monthly_amounts, reconcile_certification,
+)
 from .bc3_import import prepare_import
 
 
@@ -90,6 +94,13 @@ class CertificationWindowQt(QDialog):
             )
         )
         toolbar.addWidget(report)
+        toolbar.addWidget(QLabel("Meses tras fin de obra"))
+        self.margin_spin = QSpinBox()
+        self.margin_spin.setRange(0, MAX_MARGIN_MONTHS)
+        self.margin_spin.setValue(self._margin_months())
+        self.margin_spin.setToolTip("Meses que se muestran después de la fecha de fin de obra.")
+        self.margin_spin.valueChanged.connect(self._margin_changed)
+        toolbar.addWidget(self.margin_spin)
         self.selection_label = QLabel(
             "Selecciona una cabecera Plan para copiar esa columna."
         )
@@ -124,27 +135,63 @@ class CertificationWindowQt(QDialog):
         layout.addLayout(detail)
         self.refresh_table()
 
+    def _margin_months(self) -> int:
+        """Lee los meses de margen tras el fin de obra guardados en el proyecto."""
+        saved = (getattr(self.app, "planning_state", None) or {}).get("certification_margin_months")
+        if type(saved) is int and 0 <= saved <= MAX_MARGIN_MONTHS:
+            return saved
+        return DEFAULT_MARGIN_MONTHS
+
     def _economic_months(
         self, extra: date | None = None, start: date | None = None,
+        params: PlanParams | None = None, activities: list | None = None,
+        margin: int | None = None,
     ) -> list[EconomicMonth]:
-        """Incluye los meses importados sin desplazar el inicio de la planificación."""
-        start = start or self.params.start
+        """Cubre desde el inicio hasta el fin de obra más el margen, y los meses certificados."""
+        params = params or self.params
+        activities = self.activities if activities is None else activities
+        margin = self._margin_months() if margin is None else margin
+        start = start or params.start
         first = start.replace(day=1)
-        last_index = 23
+        schedule(activities, params)
+        ends = [act.end_date for act in activities if act.end_date]
         dates = [date.fromisoformat(key) for item in self.items for key in item.certification_bc3]
+        dates.extend(date.fromisoformat(key) for item in self.items for key in item.certifications)
         if extra is not None:
             dates.append(extra)
         if dates:
             first = min(first, *dates).replace(day=1)
-            for value in [start, *dates]:
-                last_index = max(
-                    last_index,
-                    (value.year - first.year) * 12 + value.month - first.month
-                    + (23 if value == start else 0),
-                )
+        last_index = (max([start, *ends]).year - first.year) * 12 + max([start, *ends]).month - first.month + margin
+        for value in dates:
+            last_index = max(last_index, (value.year - first.year) * 12 + value.month - first.month)
         if last_index >= 1200:
             raise ValueError("El intervalo entre certificaciones y planificación supera 100 años.")
         return economic_months(first, last_index + 1)
+
+    def _margin_changed(self, value: int) -> None:
+        """Reconstruye el horizonte con el margen elegido y lo guarda en el proyecto."""
+        try:
+            months = self._economic_months(margin=value)
+        except ValueError as exc:
+            QMessageBox.critical(self, "Certificaciones", str(exc))
+            self.margin_spin.blockSignals(True)
+            self.margin_spin.setValue(self._margin_months())
+            self.margin_spin.blockSignals(False)
+            return
+        state = dict(getattr(self.app, "planning_state", None) or {})
+        state["certification_margin_months"] = value
+        self.app.planning_state = state
+        self.months = months
+        self.plan = planned_monthly_amounts(self.activities, self.params, months)
+        self._load_saved_plan()
+        self.selected_cell = None
+        self.selected_plan_month = None
+        self.selected_certification_month = None
+        self.table.clearSelection()
+        self.table.setColumnCount(4 + 2 * len(months))
+        self._set_month_headers()
+        self.refresh_table()
+        self._set_dirty(True)
 
     def _certification_number(self, index: int) -> int:
         """Usa el número del BC3 cuando está disponible para este mes."""
@@ -180,7 +227,7 @@ class CertificationWindowQt(QDialog):
             params = PlanParams()
             activities = build_activities(self.items, self.chapter_title)
             apply_saved_plan_state(params, activities, self.app.planning_state)
-            months = self._economic_months(month, params.start)
+            months = self._economic_months(month, params.start, params, activities)
             plan = planned_monthly_amounts(activities, params, months)
         except (OSError, UnicodeError, ValueError, TypeError) as exc:
             QMessageBox.critical(self, "Certificación BC3", str(exc))
