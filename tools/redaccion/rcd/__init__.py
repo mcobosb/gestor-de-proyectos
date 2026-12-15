@@ -11,6 +11,7 @@ import tempfile
 from typing import TYPE_CHECKING
 import unicodedata
 
+from library_sources import source_file
 from tools._shared.budget_sources import RCD_BUDGET_SOURCE, TRANSPORT_PREFIX
 from . import ler_catalog
 from .management import RcdManagement
@@ -539,7 +540,7 @@ def detect_wastes(state: RcdState, app: BudgetApp) -> None:
 def detect_waste_items(state: RcdState, items: list[ProjectItem]) -> None:
     """Conserva coincidencias por residuo para un conjunto concreto de partidas."""
     items = [item for item in items if not item.source.startswith(RCD_BUDGET_SOURCE)]
-    index = ler_catalog.by_work_unit(ler_catalog.CATALOG_PATH)
+    index = ler_catalog.by_work_unit(source_file("rcd_catalog", ler_catalog.CATALOG_PATH))
     by_item: list[set[str]] = [set() for _ in items]
     for key, group, code, _, pattern in WASTES:
         matches = []

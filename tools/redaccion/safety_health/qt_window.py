@@ -1385,7 +1385,7 @@ class SafetyProposalDialogQt(QDialog):
             return
         self.library_editor = LibraryEditorQt(
             self,
-            LIBRARY_PATH,
+            shared_library_path(self.app, "safety_health", LIBRARY_PATH),
             "Biblioteca de fichas de Seguridad y Salud",
             used_members=used_members,
             track_changes=True,

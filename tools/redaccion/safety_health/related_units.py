@@ -8,6 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 import re
 import unicodedata
+from library_sources import source_file
 
 DATA_ROOT = Path(__file__).resolve().parent / "datos"
 FAMILY_LINKS_PATH = DATA_ROOT / "vinculos_familia_bcca2023.csv"
@@ -107,7 +108,7 @@ def load_related_safety_data() -> tuple[
     catalog: dict[str, list[RelatedSafetyItem]] = {}
     seen_links: set[tuple[str, str]] = set()
     try:
-        with FAMILY_LINKS_PATH.open(encoding="utf-8-sig", newline="") as source:
+        with source_file("safety_catalog", FAMILY_LINKS_PATH).open(encoding="utf-8-sig", newline="") as source:
             reader = csv.DictReader(source)
             required = {"familia_obra", "familia_ss", "categoria_ss", "criterio"}
             if reader.fieldnames is None or not required.issubset(reader.fieldnames):
@@ -127,7 +128,7 @@ def load_related_safety_data() -> tuple[
                     _csv_value(row, "criterio"),
                 ))
 
-        with SAFETY_CATALOG_PATH.open(encoding="utf-8-sig", newline="") as source:
+        with source_file("safety_catalog", SAFETY_CATALOG_PATH).open(encoding="utf-8-sig", newline="") as source:
             reader = csv.DictReader(source)
             required = {
                 "familia_ss", "codigo", "unidad", "categoria", "subcategoria",

@@ -13,7 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 from uuid import uuid4
 from xml.dom import Node, minidom
 from xml.parsers.expat import ExpatError
@@ -1156,7 +1156,8 @@ def generate(data: dict, tariff: Tariff, data_destination: Path, document_destin
              template: Path, document_names: tuple[str, str] | None = None,
              billing: dict[str, str] | None = None,
              overwrite: dict[str, bytes] | None = None, *,
-             settings: ReportSettings | None = None) -> Path:
+             settings: ReportSettings | None = None,
+             commit_history: Callable[[], None] | None = None) -> Path:
     """Guarda los datos versionados y los documentos en sus destinos separados."""
     if not data_destination.is_dir() or not document_destination.is_dir():
         raise ValueError("Selecciona carpetas existentes para los datos y los documentos.")
@@ -1232,6 +1233,8 @@ def generate(data: dict, tariff: Tariff, data_destination: Path, document_destin
         with record.open("x", encoding="utf-8") as stream:
             created.append(record)
             stream.write(serialized)
+        if commit_history is not None:
+            commit_history()
     except (OSError, TypeError, ValueError) as exc:
         errors = []
         for path in created:

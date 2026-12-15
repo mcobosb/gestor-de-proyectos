@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from library_sources import source_file
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -72,12 +73,12 @@ class SicessCentersTab(QWidget):
         """Recarga las fuentes sin alterar las copias guardadas en el proyecto."""
         errors = []
         try:
-            self.entries = {row["url"]: row for row in load_sicess(CATALOG_PATH)}
+            self.entries = {row["url"]: row for row in load_sicess(source_file("sicess", CATALOG_PATH))}
         except ValueError as exc:
             self.entries = {}
             errors.append(str(exc))
         try:
-            self.points = geonames_municipality_points(GEONAMES_PATH)
+            self.points = geonames_municipality_points(source_file("safety_catalog", GEONAMES_PATH))
         except ValueError as exc:
             self.points = {}
             errors.append(str(exc))

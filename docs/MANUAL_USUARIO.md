@@ -784,9 +784,26 @@ un guardado desactualizado puede detenerse con un aviso de cambios externos para
 evitar eliminarlos. Recargar desde ese aviso descarta los cambios locales no
 guardados; cancela la recarga si necesitas conservarlos.
 
-Las bibliotecas no obligan a copiarse al proyecto: en **Colaboración →
-Fuentes de bibliotecas…** puedes usar la incluida o indicar un ZIP externo. Para
-PPTP también puedes seleccionar una carpeta `docs` externa.
+En **Archivo → Configuración → Bibliotecas y diccionarios** se elige la fuente
+de cada biblioteca, catálogo y conjunto de planos. Por defecto se usan los
+recursos incluidos, también en proyectos compartidos; las copias guardadas
+antiguamente dentro de un proyecto no se seleccionan automáticamente.
+Para compartirlos, selecciona un ZIP externo accesible para cada equipo y
+guarda la configuración. **Detectar ZIP en una carpeta…** reconoce por nombre
+las copias distribuidas, muestra las fuentes encontradas antes de aplicarlas y
+mantiene sin cambios las demás. Solo busca en la carpeta elegida, no en sus
+subcarpetas; los cambios se confirman con **Guardar**. Los ZIP de catálogos deben contener en su raíz los
+mismos nombres de archivo que los recursos incluidos. Una carpeta `docs` de
+PPTP configurada en versiones anteriores sigue siendo válida. Cierra y vuelve
+a abrir las herramientas que ya estuvieran abiertas para cargar las nuevas fuentes.
+
+Las fichas editadas desde sus herramientas conservan su control de revisiones
+en el ZIP seleccionado. Los catálogos CSV, JSON, SQLite, CPV y los planos no
+disponen de ese historial de fichas: conserva sus versiones con el sistema de
+archivos compartido. La biblioteca de Documentación SDA se configura como
+carpeta editable independiente; contiene su tarifa, plantilla e historial y
+no se convierte a ZIP ni se copia junto con los diccionarios incluidos. No se
+distribuye una biblioteca SDA: cada usuario debe vincular la suya.
 
 El **BC3 es el presupuesto de origen**: se lee, pero no se reescribe al guardar.
 La **carpeta colaborativa es el proyecto de trabajo**: para continuar otro día,

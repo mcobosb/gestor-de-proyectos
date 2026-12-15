@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import unicodedata
 
+from library_sources import source_directory
 
 PAC_CSV_PATH = Path(__file__).with_name("pac_matriz.csv")
 ENS_CSV_PATH = Path(__file__).with_name("ens_detalle.csv")
@@ -49,18 +50,24 @@ def correct_legacy_slip_criteria(identifier: str, criteria: str) -> str:
     return criteria
 
 
-@lru_cache(maxsize=1)
 def load_catalog() -> tuple[CatalogEntry, ...]:
-    """Carga los controles y ensayos de los CSVs incluidos con la herramienta."""
-    if not PAC_CSV_PATH.is_file():
-        raise FileNotFoundError(f"No se encuentra el catálogo de PACs: {PAC_CSV_PATH}")
-    if not ENS_CSV_PATH.is_file():
-        raise FileNotFoundError(f"No se encuentra el catálogo de ensayos: {ENS_CSV_PATH}")
+    """Carga los controles y ensayos de la fuente configurada."""
+    directory = source_directory("quality_catalog", PAC_CSV_PATH.parent)
+    return _load_catalog(directory / PAC_CSV_PATH.name, directory / ENS_CSV_PATH.name)
+
+
+@lru_cache(maxsize=4)
+def _load_catalog(pac_path: Path, ens_path: Path) -> tuple[CatalogEntry, ...]:
+    """Indexa una versión concreta de los dos archivos del catálogo."""
+    if not pac_path.is_file():
+        raise FileNotFoundError(f"No se encuentra el catálogo de PACs: {pac_path}")
+    if not ens_path.is_file():
+        raise FileNotFoundError(f"No se encuentra el catálogo de ensayos: {ens_path}")
     
     entries = []
     
     # Cargar PACs desde CSV
-    with open(PAC_CSV_PATH, 'r', encoding='utf-8') as f:
+    with open(pac_path, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         if reader.fieldnames is None:
             raise ValueError("El CSV de PACs está vacío.")
@@ -74,6 +81,7 @@ def load_catalog() -> tuple[CatalogEntry, ...]:
                 continue
             
             def get_value(header_key: str) -> str:
+                """Obtiene el valor de una columna de PAC normalizada."""
                 header = normalized_headers.get(_normalized(header_key), header_key)
                 return str(row.get(header, "") or "").strip()
             
@@ -99,7 +107,7 @@ def load_catalog() -> tuple[CatalogEntry, ...]:
             ))
     
     # Cargar Ensayos desde CSV
-    with open(ENS_CSV_PATH, 'r', encoding='utf-8') as f:
+    with open(ens_path, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         if reader.fieldnames is None:
             raise ValueError("El CSV de ensayos está vacío.")
@@ -116,6 +124,7 @@ def load_catalog() -> tuple[CatalogEntry, ...]:
             identifier = f"ENS-{test_number:02d}"
             
             def get_value(header_key: str) -> str:
+                """Obtiene el valor de una columna de ensayo normalizada."""
                 header = normalized_headers.get(_normalized(header_key), header_key)
                 return str(row.get(header, "") or "").strip()
             
@@ -152,15 +161,15 @@ def load_catalog() -> tuple[CatalogEntry, ...]:
     return tuple(entries)
 
 
-@lru_cache(maxsize=1)
-def _catalog_index() -> dict[str, CatalogEntry]:
+@lru_cache(maxsize=4)
+def _catalog_index(entries: tuple[CatalogEntry, ...]) -> dict[str, CatalogEntry]:
     """Indexa una vez el catálogo por identificador estable."""
-    return {entry.identifier: entry for entry in load_catalog()}
+    return {entry.identifier: entry for entry in entries}
 
 
 def get_catalog_entry(identifier: str) -> CatalogEntry:
     """Devuelve una ficha por ID o comunica que el identificador no existe."""
     try:
-        return _catalog_index()[identifier]
+        return _catalog_index(load_catalog())[identifier]
     except KeyError as exc:
         raise ValueError(f"No existe la ficha de catálogo «{identifier}».") from exc

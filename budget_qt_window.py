@@ -78,6 +78,7 @@ from budget_core import (
     round_half_up,
 )
 from budget_project import (
+    atomic_json_write,
     budget_concept_type,
     build_project_payload,
     chapter_title_for,
@@ -100,6 +101,7 @@ from budget_reports import (
 )
 from budget_reference_cache import load_reference_copy, reference_cache_path
 from budget_qt_settings import SettingsDialog
+from library_sources import configure_sources
 from project_backups import (
     create_project_backup,
     project_backup_directory,
@@ -370,10 +372,11 @@ class BudgetMainWindow(QMainWindow):
         self.report_settings_path = data_directory / "configuracion_informes.json"
         self.library_preferences_path = data_directory / "bibliotecas.json"
         self.library_sources = self._read_library_preferences()
+        configure_sources(self.library_sources)
         self.recent_projects = self._read_recent_paths(self.recent_projects_path, 5)
         self.recent_reference_bases = self._read_recent_paths(self.recent_reference_bases_path, 3)
         self.default_report_settings = self._read_report_settings()
-        self.report_settings = ReportSettings.from_dict(self.default_report_settings.to_dict())
+        self.report_settings = deepcopy(self.default_report_settings)
         self.loaded_tools, tool_errors = discover_tools(
             application_directory(__file__) / "tools"
         )
@@ -708,9 +711,6 @@ class BudgetMainWindow(QMainWindow):
         )
         collaboration_menu.addAction(
             "Cambiar protección…", self.change_collaboration_password
-        )
-        collaboration_menu.addAction(
-            "Fuentes de bibliotecas…", self.open_shared_libraries
         )
         collaboration_menu.addAction(
             "Estado de colaboración…", self.show_collaboration_status
@@ -3830,142 +3830,6 @@ class BudgetMainWindow(QMainWindow):
             f"{len(list((self.project_store.root / 'bibliotecas').glob('*/*.enc')))}",
         )
 
-    def open_shared_libraries(self) -> None:
-        """Elige bibliotecas incluidas o rutas externas por instalación."""
-        from tools.redaccion.price_justification.templates import (
-            LIBRARY_PATH as PRICE_LIBRARY,
-        )
-        from tools.redaccion.rcd.document import LIBRARY_PATH as RCD_LIBRARY
-        from tools.redaccion.safety_health import LIBRARY_PATH as SAFETY_LIBRARY
-        from tools.redaccion.pptp import DOCS_ROOT, LIBRARY_PATH as PPTP_LIBRARY
-
-        libraries = {
-            "price_justification": PRICE_LIBRARY,
-            "rcd": RCD_LIBRARY,
-            "safety_health": SAFETY_LIBRARY,
-            "pptp": PPTP_LIBRARY,
-        }
-        if "quality_assurance" in self.tools_by_name:
-            from tools.redaccion.quality_assurance.document import LIBRARY_PATH as QUALITY_LIBRARY
-
-            libraries["quality_assurance"] = QUALITY_LIBRARY
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Fuentes de bibliotecas")
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel(
-            "Elige para cada módulo la biblioteca incluida con la aplicación "
-            "o una ruta ZIP externa local a este equipo."
-        ))
-        for module, source in libraries.items():
-            row = QHBoxLayout()
-            label = QLabel(module.replace("_", " ").title())
-            row.addWidget(label, 1)
-            selector = QComboBox()
-            selector.addItems(("Biblioteca incluida", "Ruta externa"))
-            selector.setCurrentText(
-                "Ruta externa"
-                if self.library_sources.get(module)
-                else "Biblioteca incluida"
-            )
-            path_field = QLineEdit(self.library_sources.get(module, ""))
-            path_field.setEnabled(selector.currentIndex() == 1)
-            selector.currentIndexChanged.connect(
-                lambda index, field=path_field: field.setEnabled(index == 1)
-            )
-            row.addWidget(selector)
-            row.addWidget(path_field, 2)
-            choose = QPushButton("Examinar…")
-
-            def choose_file(field=path_field):
-                """Selecciona un ZIP local como fuente de biblioteca."""
-                with native_dialogs_on_windows():
-                    path, _ = QFileDialog.getOpenFileName(
-                        dialog,
-                        "Biblioteca externa",
-                        "",
-                        "Biblioteca ZIP (*.zip)",
-                    )
-                if path:
-                    field.setText(path)
-
-            choose.clicked.connect(choose_file)
-            row.addWidget(choose)
-            layout.addLayout(row)
-            dialog.setProperty(
-                f"library_{module}",
-                (selector, path_field),
-            )
-            if module == "pptp":
-                docs_row = QHBoxLayout()
-                docs_row.addWidget(QLabel("Documentos PPTP"))
-                docs_field = QLineEdit(
-                    self.library_sources.get("pptp_docs", "")
-                )
-                docs_row.addWidget(docs_field, 1)
-                choose_docs = QPushButton("Carpeta…")
-
-                def choose_docs_folder(field=docs_field):
-                    """Selecciona una carpeta docs externa para PPTP."""
-                    with native_dialogs_on_windows():
-                        path = QFileDialog.getExistingDirectory(
-                            dialog, "Documentos PPTP", ""
-                        )
-                    if path:
-                        field.setText(path)
-
-                choose_docs.clicked.connect(choose_docs_folder)
-                docs_row.addWidget(choose_docs)
-                layout.addLayout(docs_row)
-                dialog.setProperty("pptp_docs_field", docs_field)
-        save = QPushButton("Guardar preferencias")
-
-        def save_preferences() -> None:
-            """Persiste biblioteca incluida o ruta externa por módulo."""
-            sources = {
-                "quality_assurance": self.library_sources["quality_assurance"],
-            } if (
-                "quality_assurance" not in libraries and "quality_assurance" in self.library_sources
-            ) else {}
-            for module in libraries:
-                selector, field = dialog.property(f"library_{module}")
-                if selector.currentIndex() == 1:
-                    path = field.text().strip()
-                    if not path or not Path(path).is_file():
-                        QMessageBox.critical(
-                            dialog,
-                            "Biblioteca no válida",
-                            f"Selecciona un ZIP válido para {module}.",
-                        )
-                        return
-                    sources[module] = path
-            docs_field = dialog.property("pptp_docs_field")
-            if docs_field is not None and docs_field.text().strip():
-                if not Path(docs_field.text().strip()).is_dir():
-                    QMessageBox.critical(
-                        dialog,
-                        "Documentos PPTP",
-                        "La carpeta de documentos PPTP no es válida.",
-                    )
-                    return
-                sources["pptp_docs"] = docs_field.text().strip()
-            self.library_sources = sources
-            try:
-                self.library_preferences_path.write_text(
-                    json.dumps(sources, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
-            except OSError as exc:
-                QMessageBox.critical(dialog, "Bibliotecas", str(exc))
-                return
-            dialog.accept()
-
-        save.clicked.connect(save_preferences)
-        layout.addWidget(save)
-        close = QPushButton("Cerrar")
-        close.clicked.connect(dialog.accept)
-        layout.addWidget(close)
-        dialog.exec()
-
     def _read_library_preferences(self) -> dict[str, str]:
         """Lee rutas externas de bibliotecas configuradas para este equipo."""
         try:
@@ -3981,7 +3845,8 @@ class BudgetMainWindow(QMainWindow):
             }
         except FileNotFoundError:
             return {}
-        except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            QMessageBox.warning(self, "Bibliotecas y diccionarios", f"No se pudieron leer las fuentes: {exc}")
             return {}
 
     def _start_collaboration(self) -> None:
@@ -4251,12 +4116,31 @@ class BudgetMainWindow(QMainWindow):
     def _read_report_settings(self) -> ReportSettings:
         """Lee la configuración común de informes."""
         try:
-            return ReportSettings.from_dict(
-                json.loads(self.report_settings_path.read_text(encoding="utf-8"))
-            )
+            data = json.loads(self.report_settings_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return ReportSettings()
-        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            QMessageBox.warning(self, "Configuración", str(exc))
+            return ReportSettings()
+        try:
+            return ReportSettings.from_dict(data)
+        except ValueError as exc:
+            if any(self.library_sources.get(key) for key in ("cpv", "municipalities")):
+                configure_sources({key: value for key, value in self.library_sources.items()
+                                   if key not in {"cpv", "municipalities"}})
+                try:
+                    recovered = ReportSettings.from_dict(data)
+                except ValueError:
+                    recovered = None
+                finally:
+                    configure_sources(self.library_sources)
+                if recovered is not None:
+                    QMessageBox.warning(
+                        self, "Configuración",
+                        f"No se pudo validar la configuración con los catálogos externos: {exc}\n"
+                        "Corrige las fuentes en Configuración antes de utilizarlos.",
+                    )
+                    return recovered
             QMessageBox.warning(self, "Configuración", str(exc))
             return ReportSettings()
 
@@ -4368,8 +4252,9 @@ class BudgetMainWindow(QMainWindow):
 
     def open_report_settings(self, *, project_standards: bool = False) -> None:
         """Abre la configuración general con sus pestañas completas."""
-        try:
-            dialog = SettingsDialog(
+        def create_dialog() -> SettingsDialog:
+            """Crea el diálogo sin modificar las preferencias de fuentes."""
+            return SettingsDialog(
                 self,
                 self.report_settings,
                 self._project_title(),
@@ -4378,15 +4263,55 @@ class BudgetMainWindow(QMainWindow):
                 self.theme,
                 self._save_theme_preference,
             )
+
+        try:
+            dialog = create_dialog()
         except ValueError as exc:
-            QMessageBox.critical(self, "Configuración", str(exc))
-            return
+            if not any(self.library_sources.get(key) for key in ("cpv", "municipalities")):
+                QMessageBox.critical(self, "Configuración", str(exc))
+                return
+            configure_sources({key: value for key, value in self.library_sources.items()
+                               if key not in {"cpv", "municipalities"}})
+            try:
+                dialog = create_dialog()
+            except ValueError as fallback_error:
+                QMessageBox.critical(self, "Configuración", str(fallback_error))
+                return
+            finally:
+                configure_sources(self.library_sources)
+            QMessageBox.warning(
+                self, "Bibliotecas y diccionarios",
+                f"No se pudieron cargar las fuentes configuradas: {exc}\n"
+                "Se muestran los catálogos incluidos para permitir corregir la configuración.",
+            )
         if project_standards:
             dialog.tabs.setCurrentWidget(dialog.standards_tab)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        try:
+            sources = dialog.library_values()
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Bibliotecas y diccionarios", str(exc))
+            return
+        previous = self.library_sources
+        configure_sources(sources)
         if not self._save_report_settings(dialog.values()):
-            self.open_report_settings(project_standards=project_standards)
+            configure_sources(previous)
+            return
+        try:
+            sda_path = dialog.sda_settings_path
+            if sda_path is not None:
+                folder = dialog.sda_field.text().strip()
+                old = json.loads(sda_path.read_text(encoding="utf-8")) if sda_path.exists() else {}
+                if folder != old.get("zip", old.get("carpeta", "")):
+                    key = "zip" if Path(folder).suffix.casefold() == ".zip" else "carpeta"
+                    atomic_json_write(sda_path, {key: folder} if folder else {})
+            atomic_json_write(self.library_preferences_path, sources)
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+            configure_sources(previous)
+            QMessageBox.critical(self, "Bibliotecas y diccionarios", str(exc))
+            return
+        self.library_sources = sources
 
     def _save_report_settings(self, data: dict) -> bool:
         """Valida, persiste y aplica la configuración del proyecto."""

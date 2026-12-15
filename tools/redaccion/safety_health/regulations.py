@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 from pathlib import Path
+from library_sources import source_directory
 import re
 import unicodedata
 
@@ -163,7 +164,7 @@ def _csv_rows(path: Path, columns: set[str]) -> list[dict[str, str]]:
 
 def load_ntps() -> dict[str, ReferenceEntry]:
     """Reutiliza el lector oficial y conserva los avisos de actualizacion del CSV."""
-    path = DATA_ROOT / "ntps.csv"
+    path = source_directory("safety_catalog", DATA_ROOT) / "ntps.csv"
     states = {
         row["codigo"]: row["estado"]
         for row in _csv_rows(path, {"codigo", "estado"})
@@ -182,7 +183,7 @@ def review_context(units: list[WorkUnit]) -> str:
     )
     try:
         catalogues = {
-            name: hashlib.sha256((DATA_ROOT / name).read_bytes()).hexdigest()
+            name: hashlib.sha256((source_directory("safety_catalog", DATA_ROOT) / name).read_bytes()).hexdigest()
             for name in ("ntps.csv", "NTP_tematica_por_codigo_BCCA.csv")
         }
     except OSError as exc:
@@ -233,7 +234,7 @@ def ntp_proposals(
 ) -> dict[str, dict[str, str]]:
     """Cruza codigos expresos y relaciones BCCA tematicas sin buscar en descripciones."""
     thematic = _csv_rows(
-        DATA_ROOT / "NTP_tematica_por_codigo_BCCA.csv", {"codigo_bcca", "codigo_NTP"},
+        source_directory("safety_catalog", DATA_ROOT) / "NTP_tematica_por_codigo_BCCA.csv", {"codigo_bcca", "codigo_NTP"},
     )
     result: dict[str, dict[str, str]] = {}
     for unit in units:

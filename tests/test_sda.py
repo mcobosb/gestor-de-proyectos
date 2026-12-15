@@ -46,6 +46,64 @@ NS = {
 }
 
 
+def create_sda_zip(folder: Path, destination: Path) -> Path:
+    """Empaqueta una biblioteca sintética con sus rutas originales."""
+    with ZipFile(destination, "w") as archive:
+        for path in folder.rglob("*"):
+            if path.is_file():
+                archive.write(path, path.relative_to(folder).as_posix())
+    return destination
+
+
+class SdaZipTests(unittest.TestCase):
+    """Comprueba bloqueo, integridad y persistencia de bibliotecas SDA ZIP."""
+
+    def test_editable_zip_lock_conflict_and_reopen(self) -> None:
+        """Las modificaciones sobreviven al cierre y otras sesiones no sobrescriben el ZIP."""
+        from tools.utilidades.sda.zip_library import SdaZipLibrary
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = create_sda_zip(create_library(root / "biblioteca"), root / "Biblioteca SDA.zip")
+            library = SdaZipLibrary(source)
+            try:
+                with self.assertRaisesRegex(ValueError, "edición"):
+                    SdaZipLibrary(source)
+                relative = "Datos/datos_facturacion.json"
+                path = library.root / relative
+                original = path.read_bytes()
+                with library.transaction((relative,)):
+                    path.write_bytes(b'{"prueba": "guardada"}')
+                with ZipFile(source) as archive:
+                    self.assertEqual(archive.read(relative), b'{"prueba": "guardada"}')
+                with ZipFile(source, "a") as archive:
+                    archive.writestr("externo.txt", "cambio externo")
+                with self.assertRaisesRegex(ValueError, "cambiado"):
+                    with library.transaction((relative,)):
+                        path.write_bytes(original)
+                self.assertEqual(path.read_bytes(), b'{"prueba": "guardada"}')
+            finally:
+                library.close()
+            reopened = SdaZipLibrary(source)
+            try:
+                self.assertEqual((reopened.root / relative).read_bytes(), b'{"prueba": "guardada"}')
+            finally:
+                reopened.close()
+
+    def test_unsafe_zip_is_rejected_without_extracting_outside(self) -> None:
+        """Rechaza rutas de escape aun cuando la biblioteca contiene todos sus recursos."""
+        from tools.utilidades.sda.zip_library import validate_sda_zip
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = create_sda_zip(create_library(root / "biblioteca"), root / "sda.zip")
+            with ZipFile(archive, "a") as output:
+                output.writestr("../fuera.txt", "contenido")
+            with self.assertRaisesRegex(ValueError, "Entrada ZIP"):
+                validate_sda_zip(archive)
+            self.assertFalse((root / "fuera.txt").exists())
+
+
 class SdaGenerationTests(unittest.TestCase):
     """Comprueba importes, plantilla, archivos y recuperación."""
 
@@ -1002,6 +1060,35 @@ class SdaQtTests(unittest.TestCase):
             json.dumps({"carpeta": str(library)}), encoding="utf-8",
         )
         return library
+
+    def test_general_settings_selects_editable_sda_library(self) -> None:
+        """La pestaña global cambia la carpeta SDA sin modificar sus archivos."""
+        from budget_qt_settings import SettingsDialog
+        from PySide6.QtWidgets import QDialog
+
+        with TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            first = self._library(directory)
+            second = create_library(Path(directory) / "otra_biblioteca")
+            original = (first / "Datos" / "tarifa.csv").read_bytes()
+            window = BudgetMainWindow()
+            try:
+                dialog = SettingsDialog(window, ReportSettings(), "Proyecto", "es", lambda _: True)
+                self.assertEqual(dialog.sda_field.text(), str(first))
+                dialog.sda_field.setText(str(second))
+                with patch("budget_qt_window.SettingsDialog", return_value=dialog), patch.object(
+                    dialog, "exec", return_value=QDialog.DialogCode.Accepted,
+                ):
+                    window.open_report_settings()
+                saved = json.loads((Path(directory) / "sda_biblioteca.json").read_text(encoding="utf-8"))
+                self.assertEqual(saved["carpeta"], str(second))
+                self.assertEqual((first / "Datos" / "tarifa.csv").read_bytes(), original)
+                dialog.close()
+            finally:
+                window.is_dirty = False
+                window.close()
+                self.application.processEvents()
 
     def test_source_preferences_are_outside_repository(self) -> None:
         """En desarrollo las preferencias SDA no se guardan en la raíz del código."""

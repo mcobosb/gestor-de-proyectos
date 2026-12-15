@@ -5,6 +5,7 @@ import csv
 from dataclasses import dataclass
 from pathlib import Path
 import re
+from library_sources import source_file
 
 FAMILY_RISK_LINKS_PATH = (
     Path(__file__).resolve().parent / "datos" / "riesgos_familia_bcca2023.csv"
@@ -52,7 +53,7 @@ def load_family_risk_links() -> dict[str, FamilyRiskLink]:
         "familia_bcca", "unidades_bcca", "categorias_origen", "riesgos", "medidas",
     }
     try:
-        with FAMILY_RISK_LINKS_PATH.open(encoding="utf-8-sig", newline="") as source:
+        with source_file("safety_catalog", FAMILY_RISK_LINKS_PATH).open(encoding="utf-8-sig", newline="") as source:
             reader = csv.DictReader(source)
             if reader.fieldnames is None or not required.issubset(reader.fieldnames):
                 raise ValueError("El archivo de vínculos por familia tiene columnas no válidas.")

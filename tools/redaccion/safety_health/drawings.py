@@ -7,6 +7,7 @@ from datetime import date
 import hashlib
 import math
 from pathlib import Path
+from library_sources import configured_file
 import re
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
@@ -168,7 +169,7 @@ def read_sheet(sheet: DrawingSheet) -> bytes:
     """Lee la ficha sin extracción y detecta cambios en las copias personales."""
     try:
         if sheet.path is None:
-            with ZipFile(LIBRARY) as archive:
+            with ZipFile(configured_file("safety_drawings", LIBRARY)) as archive:
                 return archive.read(f"{sheet.paper}/{sheet.filename}")
         with sheet.path.open("rb") as source:
             data = source.read(MAX_SVG_BYTES + 1)

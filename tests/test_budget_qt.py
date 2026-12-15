@@ -685,7 +685,7 @@ class BudgetQtWindowTests(unittest.TestCase):
                 [dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
                 [
                     "Informes", "Plantillas", "Tipo de proyecto y normas", "Idioma", "Apariencia", "Colaboración",
-                    "Emplazamiento", "CPV", "Estilos de documentos",
+                    "Bibliotecas y diccionarios", "Emplazamiento", "CPV", "Estilos de documentos",
                 ],
             )
             self.assertEqual(dialog.location_selector.query.currentIndex(), -1)
@@ -3703,15 +3703,13 @@ class BudgetQtWindowTests(unittest.TestCase):
                 "Crear o migrar proyecto compartido…", labels
             )
             self.assertIn("Cambiar protección…", labels)
-            self.assertIn("Fuentes de bibliotecas…", labels)
+            self.assertNotIn("Fuentes de bibliotecas…", labels)
             self.assertIn("Estado de colaboración…", labels)
             window.close()
             self.application.processEvents()
 
     def test_library_preferences_survive_uninstalled_quality_tool(self) -> None:
         """No importa el módulo ausente ni borra su ruta externa al guardar."""
-        import builtins
-
         with tempfile.TemporaryDirectory() as directory, patch(
             "budget_qt_window.user_data_directory", return_value=Path(directory),
         ):
@@ -3719,34 +3717,10 @@ class BudgetQtWindowTests(unittest.TestCase):
             try:
                 window.tools_by_name.pop("quality_assurance", None)
                 window.library_sources["quality_assurance"] = "biblioteca-calidad.zip"
-                real_import = builtins.__import__
-
-                def import_without_quality(name, *args, **kwargs):
-                    """Simula que el instalador no incluyó el módulo de calidad."""
-                    if name.startswith("tools.redaccion.quality_assurance"):
-                        raise ModuleNotFoundError(name)
-                    return real_import(name, *args, **kwargs)
-
-                def save_dialog():
-                    """Guarda las preferencias de los módulos visibles."""
-                    dialog = next(
-                        dialog for dialog in window.findChildren(QDialog)
-                        if dialog.windowTitle() == "Fuentes de bibliotecas"
-                    )
-                    self.assertIsNone(dialog.property("library_quality_assurance"))
-                    button = next(
-                        button for button in dialog.findChildren(QPushButton)
-                        if button.text() == "Guardar preferencias"
-                    )
-                    button.click()
-                    return QDialog.DialogCode.Accepted
-
-                with patch("builtins.__import__", side_effect=import_without_quality), patch.object(
-                    QDialog, "exec", side_effect=save_dialog,
-                ):
-                    window.open_shared_libraries()
-                saved = json.loads(window.library_preferences_path.read_text(encoding="utf-8"))
-                self.assertEqual(saved["quality_assurance"], "biblioteca-calidad.zip")
+                dialog = SettingsDialog(window, ReportSettings(), "Proyecto", "es", lambda _: True)
+                self.assertNotIn("quality_assurance", dialog.source_fields)
+                self.assertEqual(dialog.library_values()["quality_assurance"], "biblioteca-calidad.zip")
+                dialog.close()
             finally:
                 window.close()
                 self.application.processEvents()
@@ -3758,29 +3732,120 @@ class BudgetQtWindowTests(unittest.TestCase):
         ):
             window = BudgetMainWindow()
             try:
-                archive = Path(directory) / "calidad.zip"
-                archive.touch()
-
-                def save_dialog():
-                    """Selecciona y guarda la biblioteca del módulo de calidad."""
-                    dialog = next(
-                        dialog for dialog in window.findChildren(QDialog)
-                        if dialog.windowTitle() == "Fuentes de bibliotecas"
-                    )
-                    selector, field = dialog.property("library_quality_assurance")
-                    selector.setCurrentIndex(1)
-                    field.setText(str(archive))
-                    next(
-                        button for button in dialog.findChildren(QPushButton)
-                        if button.text() == "Guardar preferencias"
-                    ).click()
-                    return QDialog.DialogCode.Accepted
-
-                with patch.object(QDialog, "exec", side_effect=save_dialog):
-                    window.open_shared_libraries()
+                from tools.redaccion.quality_assurance.document import LIBRARY_PATH
+                dialog = SettingsDialog(window, ReportSettings(), "Proyecto", "es", lambda _: True)
+                selector, field = dialog.source_fields["quality_assurance"]
+                selector.setCurrentIndex(1)
+                field.setText(str(LIBRARY_PATH))
+                with patch("budget_qt_window.SettingsDialog", return_value=dialog), patch.object(
+                    dialog, "exec", return_value=QDialog.DialogCode.Accepted
+                ):
+                    window.open_report_settings()
                 saved = json.loads(window.library_preferences_path.read_text(encoding="utf-8"))
-                self.assertEqual(saved["quality_assurance"], str(archive))
+                self.assertEqual(saved["quality_assurance"], str(LIBRARY_PATH))
+                dialog.close()
             finally:
+                window.is_dirty = False
+                window.close()
+                self.application.processEvents()
+
+    def test_library_selection_cancel_and_invalid_zip(self) -> None:
+        """Cancelar no guarda cambios y un ZIP incompleto impide confirmar."""
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            window = BudgetMainWindow()
+            try:
+                dialog = SettingsDialog(window, ReportSettings(), "Proyecto", "es", lambda _: True)
+                selector, field = dialog.source_fields["quality_assurance"]
+                selector.setCurrentIndex(1)
+                field.setText(str(Path(directory) / "inexistente.zip"))
+                with patch("budget_qt_settings.QMessageBox.critical") as error:
+                    dialog._accept_reports()
+                error.assert_called_once()
+                self.assertNotEqual(dialog.result(), QDialog.DialogCode.Accepted)
+                with patch("budget_qt_window.SettingsDialog", return_value=dialog), patch.object(
+                    dialog, "exec", return_value=QDialog.DialogCode.Rejected,
+                ):
+                    window.open_report_settings()
+                self.assertFalse(window.library_preferences_path.exists())
+                self.assertEqual(window.library_sources, {})
+                dialog.close()
+            finally:
+                window.close()
+                self.application.processEvents()
+
+    def test_detect_libraries_from_folder_confirms_and_preserves_other_sources(self) -> None:
+        """Reconoce los nombres conocidos sin cambiar nada hasta la confirmación."""
+        from library_sources import SOURCE_FILENAMES
+        from tools.redaccion.quality_assurance.document import LIBRARY_PATH
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            window = BudgetMainWindow()
+            try:
+                root = Path(directory)
+                archive = root / SOURCE_FILENAMES["quality_assurance"].upper()
+                shutil.copyfile(LIBRARY_PATH, archive)
+                dialog = SettingsDialog(window, ReportSettings(), "Proyecto", "es", lambda _: True)
+                quality, field = dialog.source_fields["quality_assurance"]
+                rcd, other = dialog.source_fields["rcd"]
+                rcd.setCurrentIndex(1)
+                other.setText("fuente-anterior.zip")
+                dialog.sda_field.setText("carpeta-sda")
+                with patch("budget_qt_settings.QFileDialog.getExistingDirectory", return_value=directory), patch(
+                    "budget_qt_settings.QMessageBox.question",
+                    side_effect=[QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes],
+                ):
+                    dialog._detect_library_sources()
+                    self.assertEqual(quality.currentIndex(), 0)
+                    dialog._detect_library_sources()
+                self.assertEqual(quality.currentIndex(), 1)
+                self.assertEqual(field.text(), str(archive))
+                self.assertEqual(other.text(), "fuente-anterior.zip")
+                self.assertEqual(dialog.sda_field.text(), "carpeta-sda")
+                self.assertFalse(window.library_preferences_path.exists())
+
+                (root / SOURCE_FILENAMES["pptp_docs"]).write_text("no es un ZIP", encoding="utf-8")
+                field.setText("selección anterior")
+                with patch("budget_qt_settings.QFileDialog.getExistingDirectory", return_value=directory), patch(
+                    "budget_qt_settings.QMessageBox.critical"
+                ) as error:
+                    dialog._detect_library_sources()
+                error.assert_called_once()
+                self.assertEqual(field.text(), "selección anterior")
+                dialog.close()
+            finally:
+                window.close()
+                self.application.processEvents()
+
+    def test_missing_cpv_source_can_be_corrected_in_settings(self) -> None:
+        """Abre la pestaña para corregir un ZIP CPV que ya no existe."""
+        from library_sources import configure_sources
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            window = BudgetMainWindow()
+            try:
+                window.library_sources = {"cpv": str(Path(directory) / "ausente.zip")}
+                configure_sources(window.library_sources)
+
+                def create_dialog(*args):
+                    """Rechaza el diálogo recuperado sin alterar la clase Qt."""
+                    dialog = SettingsDialog(*args)
+                    dialog.exec = lambda: QDialog.DialogCode.Rejected
+                    return dialog
+
+                with patch("budget_qt_window.SettingsDialog", side_effect=create_dialog), patch(
+                    "budget_qt_window.QMessageBox.warning"
+                ) as warning:
+                    window.open_report_settings()
+                warning.assert_called_once()
+                self.assertIn("cpv", window.library_sources)
+            finally:
+                configure_sources({})
                 window.close()
                 self.application.processEvents()
 

@@ -5,12 +5,14 @@ from dataclasses import dataclass
 from collections.abc import Iterator
 from functools import lru_cache
 from io import BytesIO
+from pathlib import Path
 import posixpath
 import re
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 from app_paths import application_directory
+from library_sources import configured_file
 
 
 _XLSX = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -97,10 +99,19 @@ def _cpv_rows(workbook: ZipFile) -> Iterator[tuple[str, str]]:
         raise ValueError("La hoja CPV codes esta vacia.")
 
 
-@lru_cache(maxsize=1)
 def load_cpv_codes() -> tuple[CpvEntry, ...]:
+    """Carga el vocabulario de la fuente configurada."""
+    path = configured_file("cpv", application_directory(__file__) / "tools" / "cpv_2008_xls.zip")
+    try:
+        stat = path.stat()
+    except OSError as exc:
+        raise ValueError(f"No se pudo leer el catalogo CPV de {path}: {exc}") from exc
+    return _load_cpv_codes(path, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=4)
+def _load_cpv_codes(path: Path, mtime_ns: int, size: int) -> tuple[CpvEntry, ...]:
     """Lee la columna ES sin extraer ni modificar el libro del archivo original."""
-    path = application_directory(__file__) / "tools" / "cpv_2008_xls.zip"
     try:
         with ZipFile(path) as archive:
             data = archive.read("cpv_2008_ver_2013.xlsx")
@@ -125,6 +136,9 @@ def load_cpv_codes() -> tuple[CpvEntry, ...]:
         RuntimeError, NotImplementedError,
     ) as exc:
         raise ValueError(f"No se pudo leer el catalogo CPV de {path}: {exc}") from exc
+
+
+setattr(load_cpv_codes, "cache_clear", _load_cpv_codes.cache_clear)
 
 
 def resolve_cpv_codes(codes: list[str]) -> tuple[CpvEntry, ...]:

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from .measurements import existing_links, incorporate
 from budget_project import atomic_json_write
+from library_sources import source_file
 from .translation import Catalogue, Proposal, Rule, measure, read_rules
 
 if TYPE_CHECKING:
@@ -145,7 +146,7 @@ class TranslationPanel(QWidget):
 
     def _read_rule_tables(self) -> tuple[Rule, ...]:
         """Lee reglas iniciales y locales; falla si una tabla existente no es válida."""
-        return read_rules(_BUILTIN_RULES) + (
+        return read_rules(source_file("bim_rules", _BUILTIN_RULES)) + (
             read_rules(self._user_rules) if self._user_rules.exists() else ()
         )
 

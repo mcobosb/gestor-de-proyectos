@@ -5,6 +5,7 @@ import csv
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from library_sources import source_file
 import re
 from typing import TYPE_CHECKING
 
@@ -67,7 +68,7 @@ def by_work_unit(path: Path) -> dict[str, tuple[LerEntry, ...]]:
 
 def match_rows(items: list[ProjectItem]) -> list[list[str]]:
     """Traza los vínculos del presupuesto actual sin cambiar selecciones ni partidas."""
-    index = by_work_unit(CATALOG_PATH)
+    index = by_work_unit(source_file("rcd_catalog", CATALOG_PATH))
     rows = []
     for item in items:
         if item.source.startswith(RCD_BUDGET_SOURCE):

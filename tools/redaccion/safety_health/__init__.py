@@ -408,7 +408,8 @@ def proposed_lines(items: list[ProjectItem]) -> list[SafetyLine]:
     item_codes = {item.code for item in items if not item.source.startswith(SAFETY_BUDGET_SOURCE)}
     grouped: dict[str, SafetyLine] = {}
     try:
-        with RELATIONSHIP_PATH.open(encoding="utf-8-sig", newline="") as source:
+        from library_sources import source_file
+        with source_file("safety_catalog", RELATIONSHIP_PATH).open(encoding="utf-8-sig", newline="") as source:
             for row in csv.DictReader(source):
                 if row["uo_codigo"] not in item_codes:
                     continue

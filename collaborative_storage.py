@@ -25,6 +25,7 @@ from budget_project import (
 )
 from budget_reports import ReportSettings
 from collaborative_crypto import ProjectCrypto
+from library_sources import configured_file, source_directory
 
 
 PROJECT_MANIFEST = "proyecto.json"
@@ -146,29 +147,13 @@ def encrypted_manifest_metadata(path: Path) -> dict | None:
 
 
 def shared_library_path(app: Any, module: str, fallback: Path) -> Path:
-    """Usa la biblioteca compartida del proyecto si el módulo la tiene."""
-    configured = getattr(app, "library_sources", {}).get(module, "")
-    if configured:
-        selected = Path(configured).expanduser()
-        if selected.is_file():
-            return selected
-    store = getattr(app, "project_store", None)
-    if store is None:
-        return fallback
-    return store.materialize_library(module, fallback.name) or fallback
+    """Usa la fuente elegida explícitamente o la biblioteca incluida."""
+    return configured_file(module, fallback, getattr(app, "library_sources", {}))
 
 
 def shared_docs_path(app: Any, module: str, fallback: Path) -> Path:
-    """Usa documentos compartidos junto a una biblioteca ZIP."""
-    configured = getattr(app, "library_sources", {}).get(f"{module}_docs", "")
-    if configured:
-        selected = Path(configured).expanduser()
-        if selected.is_dir():
-            return selected
-    store = getattr(app, "project_store", None)
-    if store is None:
-        return fallback
-    return store.materialize_docs(module) or fallback
+    """Usa documentos incluidos, ZIP externo o carpeta configurada anteriormente."""
+    return source_directory(f"{module}_docs", fallback, getattr(app, "library_sources", {}))
 
 
 @dataclass(frozen=True)

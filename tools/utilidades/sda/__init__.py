@@ -24,6 +24,7 @@ def open_tool_qt(app) -> None:
     from qt_localization import native_dialogs_on_windows
     from .generation import load_library, prepare_library
     from .qt_window import SdaWindow
+    from .zip_library import SdaZipLibrary
 
     for window in app._project_windows:
         if isinstance(window, SdaWindow) and window.isVisible():
@@ -32,15 +33,23 @@ def open_tool_qt(app) -> None:
             return
     settings = settings_directory(app) / "sda_biblioteca.json"
     folder = None
+    zip_library = None
+    saved = {}
     if settings.exists():
         try:
             saved = json.loads(settings.read_text(encoding="utf-8"))
-            folder = Path(saved["carpeta"])
-            selected = Path(saved["plantilla"]) if saved.get("plantilla") else None
-            prepare_library(folder, selected)
-            load_library(folder)
+            if saved.get("zip"):
+                zip_library = SdaZipLibrary(Path(saved["zip"]))
+                folder = zip_library.root
+            elif saved.get("carpeta"):
+                folder = Path(saved["carpeta"])
+                selected = Path(saved["plantilla"]) if saved.get("plantilla") else None
+                prepare_library(folder, selected)
+                load_library(folder)
         except (OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
             QMessageBox.warning(app, TOOL_LABEL, f"No se puede cargar la biblioteca SDA:\n{exc}")
+            if saved.get("zip"):
+                return
             folder = None
     if folder is None:
         with native_dialogs_on_windows():
@@ -55,6 +64,12 @@ def open_tool_qt(app) -> None:
         except (OSError, UnicodeError, ValueError) as exc:
             QMessageBox.critical(app, TOOL_LABEL, f"No se puede utilizar la biblioteca SDA:\n{exc}")
             return
-    window = SdaWindow(app, folder)
+    try:
+        window = SdaWindow(app, folder, zip_library=zip_library)
+    except (OSError, UnicodeError, ValueError, TypeError) as exc:
+        if zip_library is not None:
+            zip_library.close()
+        QMessageBox.critical(app, TOOL_LABEL, f"No se puede abrir la biblioteca SDA:\n{exc}")
+        return
     app._project_windows.append(window)
     window.show()

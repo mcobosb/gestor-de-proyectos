@@ -4,9 +4,11 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 import unicodedata
 
 from app_paths import application_directory
+from library_sources import source_directory
 
 
 @dataclass(frozen=True)
@@ -32,10 +34,15 @@ def municipality_search_key(text: str) -> str:
     ).strip()
 
 
-@lru_cache(maxsize=1)
 def load_municipalities() -> tuple[Municipality, ...]:
+    """Carga la versión configurada del catálogo de municipios."""
+    directory = source_directory("municipalities", application_directory(__file__) / "tools")
+    return _load_municipalities(directory)
+
+
+@lru_cache(maxsize=4)
+def _load_municipalities(directory: Path) -> tuple[Municipality, ...]:
     """Enlaza los CSV Windows-1252 por CPRO y ordena los municipios alfabeticamente."""
-    directory = application_directory(__file__) / "tools"
     try:
         provinces = {}
         with (directory / "CPRO.csv").open(encoding="cp1252", newline="") as handle:
@@ -83,6 +90,9 @@ def load_municipalities() -> tuple[Municipality, ...]:
         )))
     except (OSError, UnicodeError, csv.Error, KeyError, ValueError) as exc:
         raise ValueError(f"No se pudo leer el catalogo de municipios de {directory}: {exc}") from exc
+
+
+setattr(load_municipalities, "cache_clear", _load_municipalities.cache_clear)
 
 
 def resolve_municipalities(codes: list[str]) -> tuple[Municipality, ...]:

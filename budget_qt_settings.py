@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import json
 import sys
 from typing import Callable
 from xml.etree import ElementTree as ET
@@ -43,6 +44,7 @@ from budget_qt_theme import THEMES
 from document_styles import FLAGS, FONTS, ROLES
 from project_standards import DOCUMENT_STANDARDS, PROJECT_DISCIPLINES, document_control_text
 from tools._shared.drawing_templates import TITLE_BLOCK_HELP, find_title_block, read_title_block_fields
+from library_sources import SOURCES, find_sources, validate_zip
 
 
 @dataclass(frozen=True)
@@ -227,6 +229,8 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self._language_tab(), "Idioma")
         self.tabs.addTab(self._appearance_tab(), "Apariencia")
         self.tabs.addTab(self._collaboration_tab(), "Colaboración")
+        self.library_tab = self._library_tab()
+        self.tabs.addTab(self.library_tab, "Bibliotecas y diccionarios")
         self.tabs.addTab(self._location_tab(), "Emplazamiento")
         self.tabs.addTab(self._cpv_tab(), "CPV")
         self.tabs.addTab(self._text_styles_tab(), "Estilos de documentos")
@@ -239,6 +243,172 @@ class SettingsDialog(QDialog):
         buttons.accepted.connect(self._accept_reports)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def _library_tab(self) -> QWidget:
+        """Permite elegir fuentes locales sin guardar cambios hasta confirmar."""
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        note = QLabel(
+            "Por defecto se usan los recursos incluidos. Selecciona un ZIP externo "
+            "para compartir una biblioteca o catálogo. Los ZIP de catálogos deben "
+            "conservar los nombres de los archivos incluidos en las copias de ejemplo."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        detect_button = QPushButton("Detectar ZIP en una carpeta…")
+        detect_button.clicked.connect(self._detect_library_sources)
+        layout.addWidget(detect_button)
+        self.source_fields: dict[str, tuple[QComboBox, QLineEdit]] = {}
+        sources = getattr(self.parent(), "library_sources", {})
+        installed = getattr(self.parent(), "tools_by_name", {})
+        owners = {
+            "price_justification": "price_justification", "rcd": "rcd",
+            "safety_health": "safety_health", "pptp": "pptp",
+            "quality_assurance": "quality_assurance", "safety_drawings": "safety_health",
+            "pptp_docs": "pptp", "quality_catalog": "quality_assurance",
+            "rcd_catalog": "rcd", "safety_catalog": "safety_health",
+            "sicess": "safety_health", "bim_rules": "bim",
+        }
+        for key, (label, _, _) in SOURCES.items():
+            if installed and key in owners and owners[key] not in installed:
+                continue
+            layout.addWidget(QLabel(label))
+            row = QHBoxLayout()
+            selector = QComboBox()
+            selector.addItems(("Incluida con la aplicación", "ZIP externo"))
+            current = sources.get(key, "")
+            if key == "pptp_docs" and current and Path(current).is_dir():
+                selector.addItem("Carpeta externa anterior")
+                selector.setCurrentIndex(2)
+            else:
+                selector.setCurrentIndex(1 if current else 0)
+            field = QLineEdit(current)
+            field.setEnabled(selector.currentIndex() != 0)
+            selector.currentIndexChanged.connect(lambda index, target=field: target.setEnabled(index != 0))
+            choose = QPushButton("Examinar…")
+
+            def choose_source(_checked=False, target=field, mode=selector):
+                """Selecciona el ZIP o la carpeta de documentos anterior."""
+                with native_dialogs_on_windows():
+                    if mode.currentIndex() == 2:
+                        path = QFileDialog.getExistingDirectory(self, "Carpeta de documentos PPTP")
+                    else:
+                        path, _ = QFileDialog.getOpenFileName(self, "Seleccionar ZIP", "", "Archivos ZIP (*.zip)")
+                if path:
+                    target.setText(path)
+                    if mode.currentIndex() == 0:
+                        mode.setCurrentIndex(1)
+
+            choose.clicked.connect(choose_source)
+            row.addWidget(selector)
+            row.addWidget(field, 1)
+            row.addWidget(choose)
+            layout.addLayout(row)
+            self.source_fields[key] = (selector, field)
+        layout.addWidget(QLabel("Biblioteca editable de Documentación SDA (carpeta o ZIP)"))
+        row = QHBoxLayout()
+        self.sda_field = QLineEdit()
+        self.sda_settings_path = None
+        if hasattr(self.parent(), "preferences_path"):
+            from tools.utilidades.sda import settings_directory
+            self.sda_settings_path = settings_directory(self.parent()) / "sda_biblioteca.json"
+            if self.sda_settings_path.exists():
+                try:
+                    data = json.loads(self.sda_settings_path.read_text(encoding="utf-8"))
+                    self.sda_field.setText(data.get("zip", data.get("carpeta", "")))
+                except (OSError, UnicodeError, json.JSONDecodeError, AttributeError, TypeError) as exc:
+                    raise ValueError(f"No se pudo leer la configuración SDA: {exc}") from exc
+        row.addWidget(self.sda_field, 1)
+        choose_sda = QPushButton("Carpeta…")
+
+        def choose_sda_folder():
+            """Selecciona la carpeta editable de la biblioteca SDA."""
+            with native_dialogs_on_windows():
+                path = QFileDialog.getExistingDirectory(self, "Biblioteca SDA")
+            if path:
+                self.sda_field.setText(path)
+
+        choose_sda.clicked.connect(choose_sda_folder)
+        row.addWidget(choose_sda)
+        choose_sda_zip = QPushButton("ZIP…")
+
+        def choose_sda_archive():
+            """Selecciona un ZIP editable de la biblioteca SDA."""
+            with native_dialogs_on_windows():
+                path, _ = QFileDialog.getOpenFileName(self, "Biblioteca SDA ZIP", "", "Archivos ZIP (*.zip)")
+            if path:
+                self.sda_field.setText(path)
+
+        choose_sda_zip.clicked.connect(choose_sda_archive)
+        row.addWidget(choose_sda_zip)
+        layout.addLayout(row)
+        layout.addStretch()
+        scroll.setWidget(content)
+        return scroll
+
+    def _detect_library_sources(self) -> None:
+        """Propone las fuentes reconocidas sin guardar ni modificar las ausentes."""
+        with native_dialogs_on_windows():
+            selected = QFileDialog.getExistingDirectory(self, "Carpeta de bibliotecas y diccionarios")
+        if not selected:
+            return
+        try:
+            found = find_sources(Path(selected), set(self.source_fields) | {"sda"})
+        except ValueError as exc:
+            QMessageBox.critical(self, "Detectar bibliotecas", str(exc))
+            return
+        if not found:
+            QMessageBox.information(
+                self, "Detectar bibliotecas",
+                "No se han encontrado ZIP con los nombres de las copias de la aplicación.",
+            )
+            return
+        lines = [
+            f"• {('Biblioteca SDA' if key == 'sda' else SOURCES[key][0])}: {path.name}"
+            for key, path in found.items()
+        ]
+        answer = QMessageBox.question(
+            self, "Detectar bibliotecas",
+            f"Se han encontrado {len(found)} fuentes:\n\n" + "\n".join(lines)
+            + "\n\nSe sustituirán las fuentes indicadas; las demás no cambiarán. ¿Deseas aplicarlas?",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        for key, path in found.items():
+            if key == "sda":
+                self.sda_field.setText(str(path))
+                continue
+            selector, field = self.source_fields[key]
+            selector.setCurrentIndex(1)
+            field.setText(str(path))
+
+    def library_values(self) -> dict[str, str]:
+        """Devuelve las fuentes seleccionadas y conserva módulos no instalados."""
+        result = dict(getattr(self.parent(), "library_sources", {}))
+        for key, (selector, field) in self.source_fields.items():
+            result.pop(key, None)
+            if selector.currentIndex():
+                path = Path(field.text().strip()).expanduser()
+                if not field.text().strip():
+                    raise ValueError(f"Selecciona una fuente para {SOURCES[key][0]}.")
+                if selector.currentIndex() == 2:
+                    if not path.is_dir():
+                        raise ValueError(f"No existe la carpeta de documentos PPTP: {path}")
+                else:
+                    validate_zip(key, path)
+                result[key] = str(path)
+        folder = self.sda_field.text().strip()
+        if folder:
+            path = Path(folder).expanduser()
+            if path.suffix.casefold() == ".zip":
+                from tools.utilidades.sda.zip_library import validate_sda_zip
+                validate_sda_zip(path)
+            else:
+                from tools.utilidades.sda.generation import load_library
+                load_library(path)
+        return result
 
     def _standards_tab(self) -> QWidget:
         """Selecciona disciplinas y referencias sin atribuir cumplimiento automático."""
@@ -774,6 +944,12 @@ class SettingsDialog(QDialog):
             if not selector.confirm_pending():
                 self.tabs.setCurrentWidget(selector)
                 return
+        try:
+            self.library_values()
+        except (OSError, ValueError) as exc:
+            self.tabs.setCurrentWidget(self.library_tab)
+            QMessageBox.critical(self, "Bibliotecas y diccionarios", str(exc))
+            return
         self.accept()
 
     def values(self) -> dict[str, object]:
