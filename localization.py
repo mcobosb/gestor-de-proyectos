@@ -67,7 +67,6 @@ _TEXT = {
     "Mano": ("Labour", "Main-d’œuvre"),
     "Guardar planificación en plantilla": ("Save schedule using template", "Enregistrer le planning avec le modèle"),
     "Ver detalle completo": ("View full details", "Afficher le détail complet"),
-    "Vínculos LER–BCCA…": ("LER–BCCA links…", "Correspondances LER–BCCA…"),
     "Generar estudio RCDs": ("Generate construction waste study", "Générer l’étude des déchets de chantier"),
     "Condicionantes externos…": ("External constraints…", "Contraintes externes…"),
     "Normativa y NTP…": ("Regulations and NTP…", "Réglementation et NTP…"),

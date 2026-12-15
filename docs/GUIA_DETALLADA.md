@@ -441,12 +441,10 @@ inicial de las bibliotecas en v1.6.0 se conservan; no son la versión de la apli
 - **Redacción → RCDs**: datos de cálculo editables y
   revisión de residuos detectados en las partidas.
 - Marcas X manuales y evidencias de detección, guardadas con el proyecto.
-- **Vínculos LER–BCCA…** cruza el código exacto de cada partida con la tabla BCCA2023
-  y muestra los candidatos, su procedencia y la indicación de peligrosidad del catálogo.
-  Los vínculos únicos no peligrosos compatibles con el modelo y con la detección por texto
-  se usan como preselección revisable en un análisis nuevo; los vínculos múltiples quedan
-  como indicios. El estudio incluye la trazabilidad; no deduce cantidades de ese cruce
-  ni cambia marcas ya guardadas al reabrir el proyecto.
+- Los vínculos únicos no peligrosos por código exacto BCCA2023 compatibles con el modelo
+  y con la detección por texto se usan como preselección revisable en un análisis nuevo.
+  El estudio incluye la trazabilidad; este cruce no deduce cantidades ni cambia las
+  marcas ya guardadas al reabrir el proyecto.
 - Al guardar RCDs, capítulo Gestión de residuos incorporado al presupuesto
   con niveles, tipologías, mediciones, precios e importes, sin duplicados.
 - Estudio completo PDF/ODT con índice, memoria, pliego, firma y las tablas

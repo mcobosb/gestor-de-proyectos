@@ -1352,6 +1352,7 @@ class BudgetQtWindowTests(unittest.TestCase):
             window._open_tool("rcd")
             tool = window._project_windows[-1]
             self.assertIsInstance(tool, RcdWindowQt)
+            self.assertNotIn("Vínculos LER–BCCA…", [button.text() for button in tool.findChildren(QPushButton)])
             window._open_tool("rcd")
             self.assertEqual(len(window._project_windows), 1)
             self.assertEqual(tool.waste_table.rowCount(), 0)

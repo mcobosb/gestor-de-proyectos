@@ -53,7 +53,6 @@ from . import (
     demolition_measurements,
     initial_state,
     update_surface,
-    ler_catalog,
     normalize,
     synchronize_budget,
     transfer_demolition,
@@ -185,7 +184,6 @@ class RcdWindowQt(QDialog):
         for text, slot in (
             ("Datos de cálculo", self.show_inputs),
             ("Editar documentación del estudio…", self.open_library_editor),
-            ("Vínculos LER–BCCA…", self.show_ler_links),
             ("Generar estudio RCDs", self.generate_report),
         ):
             button = QPushButton(text)
@@ -455,23 +453,6 @@ class RcdWindowQt(QDialog):
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "Documentación RCDs", str(exc))
 
-    def show_ler_links(self) -> None:
-        """Muestra vínculos exactos BCCA–LER sin alterar las selecciones."""
-        try:
-            rows = ler_catalog.match_rows(self.app.budget_items)
-        except ValueError as exc:
-            QMessageBox.critical(self, "Vínculos LER–BCCA", str(exc))
-            return
-        if not rows:
-            QMessageBox.information(
-                self,
-                "Vínculos LER–BCCA",
-                "Ninguna partida coincide por código exacto con la tabla BCCA2023.",
-            )
-            return
-        dialog = LerLinksDialogQt(self, rows)
-        dialog.exec()
-
     def generate_report(self) -> None:
         """Genera el estudio RCDs en el formato configurado."""
         if self.library_editor is not None and self.library_editor.dirty:
@@ -540,31 +521,6 @@ def _format_table(table: QTableWidget, stretch_column: int, widths: tuple[int, .
     for column, width in enumerate(widths):
         if width:
             table.setColumnWidth(column, width)
-
-
-class LerLinksDialogQt(QDialog):
-    """Tabla de indicios LER–BCCA sin modificación del modelo."""
-
-    def __init__(self, parent: QWidget, rows: list[list[str]]) -> None:
-        """Muestra los vínculos y su condición de revisión."""
-        super().__init__(parent)
-        self.setWindowTitle("Vínculos LER–BCCA")
-        self.resize(1050, 500)
-        layout = QVBoxLayout(self)
-        note = QLabel(ler_catalog.MATCH_NOTE)
-        note.setWordWrap(True)
-        layout.addWidget(note)
-        table = QTableWidget(0, 4)
-        table.setObjectName("rcdLinksTable")
-        table.setHorizontalHeaderLabels(ler_catalog.MATCH_HEADERS)
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        _format_table(table, 2, (260, 100, 0, 220))
-        for values in rows:
-            row = table.rowCount()
-            table.insertRow(row)
-            for column, value in enumerate(values):
-                table.setItem(row, column, QTableWidgetItem(value))
-        layout.addWidget(table)
 
 
 class DemolitionDialogQt(QDialog):
