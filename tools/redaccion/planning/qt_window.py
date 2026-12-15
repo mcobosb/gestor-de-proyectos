@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import webbrowser
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -81,12 +82,6 @@ class PlanningWindowQt(QDialog):
         self.resize(1320, 800)
         layout = QVBoxLayout(self)
         add_reference_pill(layout, "planning")
-        top = QHBoxLayout()
-        top.addStretch()
-        self.save_button = QPushButton("Guardar")
-        self.save_button.clicked.connect(self.save_changes)
-        top.addWidget(self.save_button)
-        layout.addLayout(top)
         self.tabs = QTabWidget()
         self.tabs.addTab(self._params_page(), "1. Parámetros")
         self.tabs.addTab(self._plan_page(), "2. Secuencia y plan de trabajo")
@@ -164,6 +159,9 @@ class PlanningWindowQt(QDialog):
             button = QPushButton(text)
             button.clicked.connect(slot)
             actions.addWidget(button)
+        self.save_button = QPushButton("Guardar")
+        self.save_button.clicked.connect(self.save_changes)
+        actions.addWidget(self.save_button)
         actions.addStretch()
         layout.addLayout(actions)
         layout.addWidget(QLabel(

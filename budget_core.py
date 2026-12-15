@@ -334,7 +334,7 @@ class ProjectItem:
                     concept = replace(original, children=list(original.children))
                     concepts[code] = concept
             if concept is None:
-                if require_complete:
+                if require_complete and "%" not in code:
                     raise ValueError(
                         f"La partida {self.code} tiene una descomposición incompleta: falta el recurso {code}. "
                         "Corrige la descomposición o incorpora de nuevo la partida desde una base completa."
