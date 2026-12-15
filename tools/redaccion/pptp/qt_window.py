@@ -306,6 +306,12 @@ class PptpWindowQt(QDialog):
             )
             self.manual_table.setCellWidget(index, 1, selector)
             self.manual_table.setItem(index, 2, self._check_item(index, row.selected))
+        self.manual_table.setWordWrap(True)
+        self.manual_table.resizeRowsToContents()
+        for index in range(self.manual_table.rowCount()):
+            self.manual_table.setRowHeight(
+                index, max(self.manual_table.rowHeight(index), 48)
+            )
         self.manual_table.blockSignals(False)
 
     def _sheet_selected(self, row: int) -> None:

@@ -192,11 +192,19 @@ def build_project_payload(state: Any) -> dict:
         "price_justification": state.price_justification_state,
         "quality_assurance": getattr(state, "quality_assurance_state", {}),
         "report_settings": state.report_settings.to_dict(),
-        "items": [_item_payload(item, require_complete=True) for item in state.budget_items],
+        "items": [
+            _item_payload(
+                item, require_complete=True,
+                dataset=getattr(state, "budget_dataset", None),
+            )
+            for item in state.budget_items
+        ],
     }
 
 
-def _item_payload(item: ProjectItem, *, require_complete: bool = False) -> dict:
+def _item_payload(
+    item: ProjectItem, *, require_complete: bool = False, dataset: Bc3Dataset | None = None,
+) -> dict:
     """Convierte una partida en su representación persistente."""
     return {
         "storage_id": item.storage_id,
@@ -226,7 +234,7 @@ def _item_payload(item: ProjectItem, *, require_complete: bool = False) -> dict:
                 "text": concept.text,
                 "children": concept.children,
             }
-            for code, concept in item.snapshot_component_concepts(None, require_complete=require_complete).items()
+            for code, concept in item.snapshot_component_concepts(dataset, require_complete=require_complete).items()
         },
         "planned_amounts": item.planned_amounts,
         "certifications": item.certifications,
