@@ -685,7 +685,7 @@ class BudgetQtWindowTests(unittest.TestCase):
                 [dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
                 [
                     "Informes", "Plantillas", "Tipo de proyecto y normas", "Idioma", "Apariencia", "Colaboración",
-                    "Bibliotecas y diccionarios", "Emplazamiento", "CPV", "Estilos de documentos",
+                    "Copias de seguridad", "Bibliotecas y diccionarios", "Emplazamiento", "CPV", "Estilos de documentos",
                 ],
             )
             self.assertEqual(dialog.location_selector.query.currentIndex(), -1)
@@ -3722,6 +3722,30 @@ class BudgetQtWindowTests(unittest.TestCase):
                 self.assertEqual(dialog.library_values()["quality_assurance"], "biblioteca-calidad.zip")
                 dialog.close()
             finally:
+                window.close()
+                self.application.processEvents()
+
+    def test_settings_displays_project_backup_directory(self) -> None:
+        """Muestra la ruta real de copias sin crearla ni permitir su edición."""
+        from project_backups import project_backup_directory
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            window = BudgetMainWindow()
+            try:
+                dialog = SettingsDialog(window, ReportSettings(), "Proyecto", "es", lambda _: True)
+                self.assertEqual(dialog.backup_directory_field.text(), "")
+                self.assertTrue(dialog.backup_directory_field.isReadOnly())
+                dialog.close()
+                for source in (Path(directory) / "proyecto.json", Path(directory) / "compartido"):
+                    window.project_path = source
+                    dialog = SettingsDialog(window, ReportSettings(), "Proyecto", "es", lambda _: True)
+                    self.assertEqual(dialog.backup_directory_field.text(), str(project_backup_directory(source)))
+                    self.assertFalse(project_backup_directory(source).exists())
+                    dialog.close()
+            finally:
+                window.project_path = None
                 window.close()
                 self.application.processEvents()
 

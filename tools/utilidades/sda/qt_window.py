@@ -79,11 +79,10 @@ class SdaWindow(QDialog):
         self.fields: dict[str, QLineEdit | QTextEdit | QComboBox] = {}
         self._history: list[tuple[Path, dict]] = []
         self._template_original = self.template_path.read_bytes() if self.zip_library else None
+        self._template_editing = False
         self._zip_lock_timer = QTimer(self)
         self._zip_lock_timer.setInterval(60_000)
         self._zip_lock_timer.timeout.connect(self._renew_zip_lock)
-        if self.zip_library is not None:
-            self._zip_lock_timer.start()
 
         layout = QVBoxLayout(self)
         for label, attr, chooser in (
@@ -117,7 +116,7 @@ class SdaWindow(QDialog):
 
         template_row = QHBoxLayout()
         template_row.addWidget(QLabel("Plantilla SDA"))
-        self.template_label = QLineEdit(str(self.template_path))
+        self.template_label = QLineEdit(self._library_file_label(self.template_path))
         self.template_label.setReadOnly(True)
         template_row.addWidget(self.template_label, 1)
         select_template = QPushButton("Seleccionar plantilla…")
@@ -154,6 +153,8 @@ class SdaWindow(QDialog):
         self._loading = False
         self._update_location_suggestion()
         self._dirty = False
+        if self.zip_library is not None:
+            self._zip_lock_timer.start()
 
     def _mark_dirty(self, *_args) -> None:
         """Marca cambios de usuario que todavía no se han generado."""
@@ -302,7 +303,7 @@ class SdaWindow(QDialog):
         panel = QWidget()
         layout = QVBoxLayout(panel)
         path_row = QHBoxLayout()
-        self.tariff_label = QLabel(str(self.tariff_path))
+        self.tariff_label = QLabel(self._library_file_label(self.tariff_path))
         self.tariff_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         path_row.addWidget(self.tariff_label, 1)
         folder = QPushButton("Carpeta de biblioteca…")
@@ -593,6 +594,12 @@ class SdaWindow(QDialog):
         self.document_destination = path
         self.document_label.setText(str(path))
 
+    def _library_file_label(self, path: Path) -> str:
+        """Muestra la ruta persistente de los recursos de la biblioteca."""
+        if self.zip_library is None:
+            return str(path)
+        return f"{self.zip_library.path} → {path.relative_to(self.library_path)}"
+
     def _save_library_settings(self, folder: Path, template: Path, zip_path: Path | None = None) -> None:
         """Guarda la biblioteca y la plantilla juntas de forma atómica."""
         if zip_path is None and self.zip_library is not None and folder == self.zip_library.root:
@@ -643,14 +650,23 @@ class SdaWindow(QDialog):
         if self.zip_library is None or self._template_original is None:
             return True
         try:
-            if self.template_path.is_file() and self.template_path.read_bytes() == self._template_original:
+            if (not self._template_editing and self.template_path.is_file()
+                    and self.template_path.read_bytes() == self._template_original):
                 return True
         except OSError as exc:
             QMessageBox.critical(self, TOOL_LABEL, f"No se puede comprobar la plantilla: {exc}")
             return False
-        return QMessageBox.question(
+        discard = QMessageBox.question(
             self, TOOL_LABEL, "La plantilla tiene cambios sin guardar en el ZIP. ¿Descartarlos?"
         ) == QMessageBox.StandardButton.Yes
+        if discard:
+            try:
+                self.template_path.write_bytes(self._template_original)
+                self._template_editing = False
+            except OSError as exc:
+                QMessageBox.critical(self, TOOL_LABEL, f"No se puede restaurar la plantilla: {exc}")
+                return False
+        return discard
 
     def _set_template(self, path: Path) -> bool:
         """Recuerda la plantilla seleccionada para siguientes sesiones."""
@@ -666,7 +682,8 @@ class SdaWindow(QDialog):
             return False
         self.template_path = path.resolve()
         self._template_original = self.template_path.read_bytes() if self.zip_library else None
-        self.template_label.setText(str(self.template_path))
+        self._template_editing = False
+        self.template_label.setText(self._library_file_label(self.template_path))
         return True
 
     def _choose_template(self) -> None:
@@ -683,6 +700,7 @@ class SdaWindow(QDialog):
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.template_path))):
             QMessageBox.critical(self, TOOL_LABEL, f"No se puede abrir la plantilla:\n{self.template_path}")
         elif self.zip_library is not None:
+            self._template_editing = True
             QMessageBox.information(
                 self, TOOL_LABEL,
                 "Después de editar y cerrar la plantilla, pulsa «Guardar plantilla en ZIP».",
@@ -694,13 +712,17 @@ class SdaWindow(QDialog):
             return
         from zipfile import BadZipFile, ZipFile
         try:
+            edited = self.template_path.read_bytes()
             with ZipFile(self.template_path) as archive:
                 if not {"content.xml", "styles.xml"}.issubset(archive.namelist()):
                     raise ValueError("La plantilla no contiene content.xml y styles.xml.")
                 if archive.testzip() is not None:
                     raise ValueError("La plantilla contiene archivos dañados.")
             self.zip_library.commit((f"Plantilla/{self.template_path.name}",))
-            self._template_original = self.template_path.read_bytes()
+            self._template_original = edited
+            if self.template_path.read_bytes() != edited:
+                raise ValueError("La plantilla cambió durante el guardado; vuelve a guardarla.")
+            self._template_editing = False
         except (OSError, BadZipFile, ValueError) as exc:
             QMessageBox.critical(self, TOOL_LABEL, f"No se puede guardar la plantilla en el ZIP:\n{exc}")
             return
@@ -725,6 +747,9 @@ class SdaWindow(QDialog):
         """Cambia de fuente solo después de comprobar y bloquear la nueva biblioteca."""
         source = source.resolve()
         if self.zip_library and is_zip and source == self.zip_library.path:
+            return
+        if self.zip_library and source.is_relative_to(self.library_path):
+            QMessageBox.warning(self, TOOL_LABEL, "Selecciona una biblioteca fuera de la copia temporal del ZIP.")
             return
         if self._data()["lineas"] and QMessageBox.question(
             self, TOOL_LABEL, "Al cambiar de tarifa se borrarán las cantidades. ¿Continuar?"
@@ -755,7 +780,10 @@ class SdaWindow(QDialog):
             self._zip_lock_timer.start()
         self.save_zip_template.setVisible(candidate is not None)
         if old_library is not None:
-            old_library.close()
+            try:
+                old_library.close()
+            except OSError as exc:
+                QMessageBox.warning(self, TOOL_LABEL, f"No se pudo cerrar completamente el ZIP anterior: {exc}")
         self.library_path = path
         self.library_label.setText(str(source))
         self.history_destination = path / "Historial"
@@ -765,8 +793,9 @@ class SdaWindow(QDialog):
         self.delegations = delegations
         self.template_path = template
         self._template_original = template.read_bytes() if candidate else None
-        self.template_label.setText(str(template))
-        self.tariff_label.setText(str(self.tariff_path))
+        self._template_editing = False
+        self.template_label.setText(self._library_file_label(template))
+        self.tariff_label.setText(self._library_file_label(self.tariff_path))
         delegation = self.fields["Delegacion"]
         previous = delegation.currentText()
         with QSignalBlocker(delegation):
@@ -984,7 +1013,7 @@ class SdaWindow(QDialog):
         """Genera los datos y documentos en sus carpetas respectivas."""
         if self.zip_library is not None:
             try:
-                if self.template_path.read_bytes() != self._template_original:
+                if self._template_editing or self.template_path.read_bytes() != self._template_original:
                     QMessageBox.warning(
                         self, TOOL_LABEL, "Guarda primero los cambios de la plantilla en el ZIP."
                     )

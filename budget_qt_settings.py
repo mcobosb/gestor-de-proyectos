@@ -43,6 +43,7 @@ from budget_reports import ReportSettings
 from budget_qt_theme import THEMES
 from document_styles import FLAGS, FONTS, ROLES
 from project_standards import DOCUMENT_STANDARDS, PROJECT_DISCIPLINES, document_control_text
+from project_backups import project_backup_directory
 from tools._shared.drawing_templates import TITLE_BLOCK_HELP, find_title_block, read_title_block_fields
 from library_sources import SOURCES, find_sources, validate_zip
 
@@ -229,6 +230,7 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self._language_tab(), "Idioma")
         self.tabs.addTab(self._appearance_tab(), "Apariencia")
         self.tabs.addTab(self._collaboration_tab(), "Colaboración")
+        self.tabs.addTab(self._backups_tab(), "Copias de seguridad")
         self.library_tab = self._library_tab()
         self.tabs.addTab(self.library_tab, "Bibliotecas y diccionarios")
         self.tabs.addTab(self._location_tab(), "Emplazamiento")
@@ -243,6 +245,26 @@ class SettingsDialog(QDialog):
         buttons.accepted.connect(self._accept_reports)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def _backups_tab(self) -> QWidget:
+        """Muestra dónde se guardan las copias del proyecto actual."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        explanation = QLabel(
+            "Las copias de seguridad se guardan junto al proyecto. La ruta cambia "
+            "al abrir o guardar otro proyecto. No incluyen bibliotecas SDA externas."
+        )
+        explanation.setWordWrap(True)
+        layout.addWidget(explanation)
+        form = QFormLayout()
+        source = getattr(self.parent(), "project_path", None)
+        self.backup_directory_field = QLineEdit(str(project_backup_directory(source)) if source else "")
+        self.backup_directory_field.setReadOnly(True)
+        self.backup_directory_field.setPlaceholderText("Guarda o abre un proyecto para consultar su ruta.")
+        form.addRow("Carpeta de copias", self.backup_directory_field)
+        layout.addLayout(form)
+        layout.addStretch()
+        return tab
 
     def _library_tab(self) -> QWidget:
         """Permite elegir fuentes locales sin guardar cambios hasta confirmar."""

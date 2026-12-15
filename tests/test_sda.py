@@ -146,6 +146,28 @@ class SdaGenerationTests(unittest.TestCase):
             [amount for _, amount in summary], ["48,15", "10,11", "58,26", "51,90"],
         )
 
+    def test_failed_zip_commit_rolls_back_generated_documents(self) -> None:
+        """No deja documentos sin historial cuando falla el guardado del ZIP."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            data, documents = root / "historial", root / "documentos"
+            data.mkdir()
+            documents.mkdir()
+
+            def reject_commit():
+                """Simula un conflicto detectado al guardar el archivo compartido."""
+                raise ValueError("conflicto ZIP")
+
+            with self.assertRaisesRegex(ValueError, "conflicto ZIP"):
+                generate(
+                    self.data, self.tariff, data, documents, self.template,
+                    ("documento.odt", "presupuesto.odt"),
+                    load_billing(self.library / "Datos" / "datos_facturacion.json"),
+                    commit_history=reject_commit,
+                )
+            self.assertEqual(list(data.iterdir()), [])
+            self.assertEqual(list(documents.iterdir()), [])
+
     def test_budget_header_uses_template_logo_and_horizontal_line(self) -> None:
         """Incorpora el logo de la plantilla y la línea en el presupuesto."""
         from PIL import Image
@@ -1090,6 +1112,136 @@ class SdaQtTests(unittest.TestCase):
                 window.close()
                 self.application.processEvents()
 
+    def test_zip_source_edits_and_generates_persistent_history(self) -> None:
+        """Edita tarifa y facturación en el ZIP y conserva el historial al reabrir."""
+        from tools.utilidades.sda.qt_window import SdaWindow
+
+        with TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            root = Path(directory)
+            archive = create_sda_zip(create_library(root / "biblioteca"), root / "Biblioteca SDA.zip")
+            documents = root / "documentos"
+            documents.mkdir()
+            (root / "sda_biblioteca.json").write_text(json.dumps({"zip": str(archive)}), encoding="utf-8")
+            window = BudgetMainWindow()
+            tool = None
+            try:
+                window._open_tool("sda")
+                tool = window.findChild(SdaWindow)
+                self.assertIsNotNone(tool)
+                self.assertEqual(tool.library_label.text(), str(archive))
+
+                def edit_tariff(dialog):
+                    """Modifica el precio y registra su autora."""
+                    table = dialog.findChild(QTableWidget)
+                    table.item(0, tool.tariff.columns.index("precio_2026")).setText("30")
+                    dialog.findChild(QLineEdit, "tariffRevisionAuthor").setText("Autora")
+                    next(button for button in dialog.findChildren(QPushButton)
+                         if button.text() == "Guardar").click()
+                    return dialog.result()
+
+                def edit_billing(dialog):
+                    """Modifica el campo municipal de la biblioteca."""
+                    dialog.findChild(QLineEdit, "Unidad_Tramitadora").setText("UT-ZIP")
+                    next(button for button in dialog.findChildren(QPushButton)
+                         if button.text() == "Guardar").click()
+                    return dialog.result()
+
+                with patch.object(QDialog, "exec", edit_tariff):
+                    tool._edit_library()
+                with patch.object(QDialog, "exec", edit_billing):
+                    tool._edit_billing()
+                tool.document_destination = documents
+                tool.table.item(0, tool.table.columnCount() - 2).setText("1")
+                with patch.object(tool, "_choose_document_names",
+                                  return_value=("documento.odt", "presupuesto.odt")), \
+                        patch.object(QMessageBox, "information"):
+                    tool._generate()
+                with ZipFile(archive) as output:
+                    self.assertIn(b"30", output.read("Datos/tarifa.csv"))
+                    self.assertIn(b"Autora", output.read("Datos/tarifa_historial.md"))
+                    self.assertEqual(json.loads(output.read("Datos/datos_facturacion.json"))["Unidad_Tramitadora"], "UT-ZIP")
+                    self.assertEqual(len([name for name in output.namelist()
+                                          if name.startswith("Historial/") and name.endswith("/datos.json")]), 1)
+                self.assertTrue((documents / "documento.odt").is_file())
+                tool._dirty = False
+                tool.close()
+                window._open_tool("sda")
+                reopened = next(item for item in window._project_windows
+                                if isinstance(item, SdaWindow) and item.isVisible())
+                self.assertEqual(reopened.tariff.rows[0]["precio_2026"], "30")
+                self.assertEqual(reopened.history_table.rowCount(), 1)
+                reopened.close()
+            finally:
+                if tool is not None and tool.isVisible():
+                    tool._dirty = False
+                    tool.close()
+                window.close()
+                self.application.processEvents()
+
+    def test_detect_zip_sda_from_general_settings(self) -> None:
+        """Detecta el ZIP municipal por nombre y lo guarda sin copiar su contenido."""
+        from budget_qt_settings import SettingsDialog
+
+        with TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            root = Path(directory)
+            archive = create_sda_zip(create_library(root / "biblioteca"), root / "Biblioteca SDA.zip")
+            before = archive.read_bytes()
+            window = BudgetMainWindow()
+            try:
+                dialog = SettingsDialog(window, ReportSettings(), "Proyecto", "es", lambda _: True)
+                with patch("budget_qt_settings.QFileDialog.getExistingDirectory", return_value=directory), \
+                        patch("budget_qt_settings.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+                    dialog._detect_library_sources()
+                self.assertEqual(dialog.sda_field.text(), str(archive))
+                with patch("budget_qt_window.SettingsDialog", return_value=dialog), patch.object(
+                    dialog, "exec", return_value=QDialog.DialogCode.Accepted,
+                ):
+                    window.open_report_settings()
+                self.assertEqual(json.loads((root / "sda_biblioteca.json").read_text(encoding="utf-8"))["zip"],
+                                 str(archive))
+                self.assertEqual(archive.read_bytes(), before)
+                dialog.close()
+            finally:
+                window.is_dirty = False
+                window.close()
+                self.application.processEvents()
+
+    def test_zip_template_changes_require_explicit_save(self) -> None:
+        """La plantilla modificada se sincroniza expresamente al ZIP bloqueado."""
+        from tools.utilidades.sda.qt_window import SdaWindow
+        from tools.utilidades.sda.zip_library import SdaZipLibrary
+
+        with TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            root = Path(directory)
+            archive = create_sda_zip(create_library(root / "biblioteca"), root / "sda.zip")
+            window = BudgetMainWindow()
+            session = SdaZipLibrary(archive)
+            tool = SdaWindow(window, session.root, zip_library=session)
+            try:
+                content = BytesIO()
+                with ZipFile(tool.template_path) as source, ZipFile(content, "w") as changed:
+                    for info in source.infolist():
+                        data = source.read(info.filename)
+                        changed.writestr(info, data + b"\n<!-- revisada -->" if info.filename == "content.xml" else data)
+                tool.template_path.write_bytes(content.getvalue())
+                with patch.object(QMessageBox, "information"):
+                    tool._save_zip_template()
+                with ZipFile(archive) as source:
+                    with ZipFile(BytesIO(source.read("Plantilla/plantilla.odt"))) as template:
+                        self.assertIn(b"revisada", template.read("content.xml"))
+                self.assertEqual(tool._template_original, content.getvalue())
+            finally:
+                tool._dirty = False
+                tool.close()
+                window.close()
+                self.application.processEvents()
+
     def test_source_preferences_are_outside_repository(self) -> None:
         """En desarrollo las preferencias SDA no se guardan en la raíz del código."""
         from tools.utilidades.sda import settings_directory
@@ -1109,14 +1261,42 @@ class SdaQtTests(unittest.TestCase):
             library = create_library(Path(directory) / "biblioteca")
             window = BudgetMainWindow()
             try:
-                with patch.object(QFileDialog, "getExistingDirectory", return_value=""):
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No), \
+                        patch.object(QFileDialog, "getExistingDirectory", return_value=""):
                     window._open_tool("sda")
                 self.assertIsNone(window.findChild(SdaWindow))
-                with patch.object(QFileDialog, "getExistingDirectory", return_value=str(library)):
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No), \
+                        patch.object(QFileDialog, "getExistingDirectory", return_value=str(library)):
                     window._open_tool("sda")
                 self.assertEqual(window.findChild(SdaWindow).library_path, library)
                 self.assertEqual(json.loads((Path(directory) / "sda_biblioteca.json").read_text(
                     encoding="utf-8"))["carpeta"], str(library))
+            finally:
+                window.close()
+                self.application.processEvents()
+
+    def test_first_open_accepts_zip_library(self) -> None:
+        """Permite elegir un ZIP directamente al abrir SDA por primera vez."""
+        from tools.utilidades.sda.qt_window import SdaWindow
+
+        with TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            root = Path(directory)
+            archive = create_sda_zip(create_library(root / "biblioteca"), root / "sda.zip")
+            window = BudgetMainWindow()
+            try:
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
+                        patch.object(QFileDialog, "getOpenFileName", return_value=(str(archive), "")):
+                    window._open_tool("sda")
+                tool = window.findChild(SdaWindow)
+                self.assertIsNotNone(tool)
+                self.assertEqual(tool.library_label.text(), str(archive))
+                self.assertEqual(json.loads((root / "sda_biblioteca.json").read_text(encoding="utf-8"))["zip"],
+                                 str(archive))
+                self.assertTrue(archive.with_suffix(".sda.lock").is_file())
+                tool.close()
+                self.assertFalse(archive.with_suffix(".sda.lock").exists())
             finally:
                 window.close()
                 self.application.processEvents()
@@ -1145,6 +1325,7 @@ class SdaQtTests(unittest.TestCase):
 
                     with (
                         patch("qt_localization.sys.platform", "win32"),
+                        patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No),
                         patch.object(QFileDialog, "getExistingDirectory", side_effect=cancel) as picker,
                     ):
                         window._open_tool("sda")

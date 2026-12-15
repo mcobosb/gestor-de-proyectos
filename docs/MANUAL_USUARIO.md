@@ -800,10 +800,15 @@ a abrir las herramientas que ya estuvieran abiertas para cargar las nuevas fuent
 Las fichas editadas desde sus herramientas conservan su control de revisiones
 en el ZIP seleccionado. Los catálogos CSV, JSON, SQLite, CPV y los planos no
 disponen de ese historial de fichas: conserva sus versiones con el sistema de
-archivos compartido. La biblioteca de Documentación SDA se configura como
-carpeta editable independiente; contiene su tarifa, plantilla e historial y
-no se convierte a ZIP ni se copia junto con los diccionarios incluidos. No se
-distribuye una biblioteca SDA: cada usuario debe vincular la suya.
+archivos compartido. Documentación SDA puede vincularse como carpeta o como ZIP
+editable, sin incluir una biblioteca municipal con la aplicación. La detección
+reconoce el nombre `Biblioteca SDA.zip`; también se puede elegir otro nombre.
+El ZIP contiene `Datos`, `Plantilla` e `Historial`, admite una carpeta raíz
+exterior y se bloquea mientras esté abierto para evitar ediciones simultáneas.
+Las tarifas, facturación e historial se guardan en el ZIP; los documentos ODT
+generados siguen en la carpeta de salida elegida. Tras editar una plantilla de
+un ZIP, cierra el editor y pulsa **Guardar plantilla en ZIP**. Los documentos
+antiguos que estén dentro del ZIP se abren como copias temporales.
 
 El **BC3 es el presupuesto de origen**: se lee, pero no se reescribe al guardar.
 La **carpeta colaborativa es el proyecto de trabajo**: para continuar otro día,
@@ -819,8 +824,12 @@ antes de guardar. Al cerrar la app o cambiar de proyecto,
 si quedan cambios pendientes, puedes guardarlos, descartarlos o cancelar el cierre.
 El guardado no sobrescribe el BC3 original.
 
-No se crean copias de seguridad automáticas al abrir o importar archivos.
-El BC3 de origen permanece intacto y el JSON se actualiza al guardar el proyecto.
+Las copias de seguridad de proyectos se guardan en una carpeta `.<nombre>.backups`
+junto al proyecto. Su ruta aparece en **Archivo → Configuración → Copias de seguridad**.
+Al abrir y en guardados posteriores se crea una copia si hay cambios y han pasado
+al menos 15 minutos desde la anterior; se conservan hasta 20 versiones. El BC3 de
+origen permanece intacto. Las bibliotecas SDA externas no se incluyen en estas
+copias de proyecto y deben respaldarse por separado.
 
 ### Deshacer
 

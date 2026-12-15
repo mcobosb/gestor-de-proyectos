@@ -38,6 +38,8 @@ def open_tool_qt(app) -> None:
     if settings.exists():
         try:
             saved = json.loads(settings.read_text(encoding="utf-8"))
+            if not isinstance(saved, dict):
+                raise ValueError("La configuración de la biblioteca SDA no es válida.")
             if saved.get("zip"):
                 zip_library = SdaZipLibrary(Path(saved["zip"]))
                 folder = zip_library.root
@@ -48,20 +50,42 @@ def open_tool_qt(app) -> None:
                 load_library(folder)
         except (OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
             QMessageBox.warning(app, TOOL_LABEL, f"No se puede cargar la biblioteca SDA:\n{exc}")
-            if saved.get("zip"):
+            if isinstance(saved, dict) and saved.get("zip"):
                 return
             folder = None
     if folder is None:
+        kind = QMessageBox.question(
+            app, TOOL_LABEL,
+            "¿La biblioteca SDA es un archivo ZIP?\n\n"
+            "Elige «No» si utilizas una carpeta.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.No,
+        )
+        if kind == QMessageBox.StandardButton.Cancel:
+            return
         with native_dialogs_on_windows():
-            selected = QFileDialog.getExistingDirectory(app, "Seleccionar biblioteca SDA")
+            if kind == QMessageBox.StandardButton.Yes:
+                selected, _ = QFileDialog.getOpenFileName(app, "Seleccionar biblioteca SDA ZIP", "", "Archivos ZIP (*.zip)")
+            else:
+                selected = QFileDialog.getExistingDirectory(app, "Seleccionar biblioteca SDA")
         if not selected:
             return
-        folder = Path(selected).resolve()
+        source = Path(selected).resolve()
         try:
-            prepare_library(folder)
-            load_library(folder)
-            settings.write_text(json.dumps({"carpeta": str(folder)}, ensure_ascii=False), encoding="utf-8")
+            if kind == QMessageBox.StandardButton.Yes:
+                zip_library = SdaZipLibrary(source)
+                folder = zip_library.root
+                preference = {"zip": str(source)}
+            else:
+                folder = source
+                prepare_library(folder)
+                load_library(folder)
+                preference = {"carpeta": str(folder)}
+            from budget_project import atomic_json_write
+            atomic_json_write(settings, preference)
         except (OSError, UnicodeError, ValueError) as exc:
+            if zip_library is not None:
+                zip_library.close()
             QMessageBox.critical(app, TOOL_LABEL, f"No se puede utilizar la biblioteca SDA:\n{exc}")
             return
     try:

@@ -124,12 +124,13 @@ class SdaZipLibrary:
         if not ok:
             raise ValueError(f"No se puede editar la biblioteca SDA: {message}")
 
-    def fingerprint(self, folders: tuple[str, ...]) -> dict[str, str]:
-        """Identifica los archivos de las carpetas indicadas para detectar migraciones."""
+    def fingerprint(self, paths: tuple[str, ...]) -> dict[str, str]:
+        """Identifica los archivos indicados para detectar cambios durante la escritura."""
         result = {}
-        for folder in folders:
-            root = self.root / folder
-            for path in root.rglob("*"):
+        for item in paths:
+            root = self.root / item
+            children = (root,) if root.is_file() else root.rglob("*")
+            for path in children:
                 if path.is_symlink():
                     raise ValueError(f"No se admiten enlaces en la biblioteca SDA: {path}")
                 if path.is_file():
@@ -143,6 +144,7 @@ class SdaZipLibrary:
             raise ValueError("El ZIP SDA ha cambiado externamente; cierra y vuelve a abrir la biblioteca.")
         temporary = None
         try:
+            local_before = self.fingerprint(paths)
             with tempfile.NamedTemporaryFile(
                 dir=self.path.parent, prefix=".sda-", suffix=".zip", delete=False,
             ) as output:
@@ -175,10 +177,14 @@ class SdaZipLibrary:
             self.renew()
             if _digest(self.path) != self.digest:
                 raise ValueError("El ZIP SDA ha cambiado durante el guardado.")
+            if self.fingerprint(paths) != local_before:
+                raise ValueError("Los archivos de la biblioteca cambiaron durante el guardado.")
             digest = _digest(temporary)
             os.replace(temporary, self.path)
             temporary = None
             self.digest = digest
+        except (BadZipFile, RuntimeError, NotImplementedError) as exc:
+            raise ValueError(f"No se puede actualizar el ZIP SDA: {exc}") from exc
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
