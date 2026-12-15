@@ -70,7 +70,7 @@ class SdaWindow(QDialog):
         layout = QVBoxLayout(self)
         for label, attr, chooser in (
             ("Biblioteca SDA", "library_label", self._choose_library_folder),
-            ("Documentos y presupuestos", "document_label", self._choose_document_destination),
+            ("Carpeta de salida (documentos y presupuestos)", "document_label", self._choose_document_destination),
         ):
             row = QHBoxLayout()
             row.addWidget(QLabel(label))

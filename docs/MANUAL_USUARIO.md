@@ -160,7 +160,8 @@ ensayos** permite consultar y modificar las descripciones de su CSV. La columna
 CSV. Los textos iniciales son básicos y reproducen las metodologías de la
 fuente: revisa las descripciones y la vigencia de las normas antes de usarlas.
 
-Elige la carpeta para **Documentos y presupuestos**; se recuerda y puedes
+Elige la **Carpeta de salida (documentos y presupuestos)**, donde se guardarán
+los archivos generados; se recuerda y puedes
 cambiarla al generar. Al pulsar **Generar documento**, puedes revisar los
 nombres propuestos y elegir la carpeta de los documentos. Por
 defecto se proponen `GEX<año><número> - Documento tecnico licitacion SDA.odt`
