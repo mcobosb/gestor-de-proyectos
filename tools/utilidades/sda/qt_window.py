@@ -12,7 +12,7 @@ from PySide6.QtGui import QDesktopServices, QIntValidator
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
-    QScrollArea, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit,
+    QPlainTextEdit, QScrollArea, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit,
     QVBoxLayout, QWidget,
 )
 
@@ -22,8 +22,8 @@ from . import TOOL_LABEL, settings_directory
 from .generation import (
     BILLING_FIELDS, DEFAULT_COMPETENCE, calculate, default_document_names,
     generate, history, import_old_history, load_billing, load_library, load_tariff,
-    migrate_library_history, money, number, description, prepare_library, save_tariff,
-    validate_document_names,
+    migrate_library_history, money, number, description, prepare_library,
+    save_tariff_revision, validate_document_names,
 )
 
 LABORATORY_DELIVERY = (
@@ -39,6 +39,7 @@ class SdaWindow(QDialog):
     def __init__(self, app, library_path: Path) -> None:
         """Crea el formulario, la tabla de tarifas y el historial."""
         super().__init__(app)
+        self.app = app
         self.setWindowTitle(TOOL_LABEL)
         self.resize(1250, 800)
         self.library_path = library_path.resolve()
@@ -81,6 +82,13 @@ class SdaWindow(QDialog):
             if attr == "library_label":
                 field.setText(str(self.library_path))
             row.addWidget(field, 1)
+            if attr == "library_label":
+                self.library_valid = QLabel("✓ Biblioteca comprobada")
+                self.library_valid.setStyleSheet("color: #16803c; font-weight: bold;")
+                self.library_valid.setToolTip(
+                    "Se han comprobado los archivos necesarios de la biblioteca seleccionada."
+                )
+                row.addWidget(self.library_valid)
             choose = QPushButton("Elegir carpeta…")
             choose.clicked.connect(chooser)
             row.addWidget(choose)
@@ -133,6 +141,9 @@ class SdaWindow(QDialog):
         scroll.setWidgetResizable(True)
         panel = QWidget()
         form = QFormLayout(panel)
+        list_hint = QLabel("Para crear viñetas, comienza cada elemento en una línea nueva con «- ».")
+        list_hint.setWordWrap(True)
+        form.addRow(list_hint)
         definitions = (
             ("Agno", "Año del expediente", "line"),
             ("Num_expediente", "N.º de expediente", "line"),
@@ -186,6 +197,10 @@ class SdaWindow(QDialog):
             if kind == "text":
                 widget = QTextEdit()
                 widget.setMaximumHeight(95)
+                widget.setToolTip(
+                    "Para crear una lista con viñetas, escribe cada elemento en una línea "
+                    "comenzando por «- »."
+                )
                 widget.textChanged.connect(self._mark_dirty)
             elif kind in {"type", "delegation", "category"}:
                 widget = QComboBox()
@@ -283,6 +298,13 @@ class SdaWindow(QDialog):
         self.selected_only = QCheckBox("Solo seleccionadas")
         self.selected_only.toggled.connect(self._filter_tariff)
         filters.addWidget(self.selected_only)
+        self.multiple_companies = QCheckBox("Solo ensayos con varias empresas")
+        self.multiple_companies.setToolTip(
+            "Coincidencia por material y nombre. Comprueba la unidad y la metodología antes de comparar."
+        )
+        self.multiple_companies.toggled.connect(self._order_tariff)
+        self.multiple_companies.toggled.connect(self._filter_tariff)
+        filters.addWidget(self.multiple_companies)
         clear = QPushButton("Limpiar cantidades")
         clear.clicked.connect(self._clear_quantities)
         filters.addWidget(clear)
@@ -353,13 +375,31 @@ class SdaWindow(QDialog):
             (column for column in self.tariff.columns
              if column not in {"id", self.tariff.price_column}), "id",
         )
-        columns = [label_column, self.tariff.price_column]
+        columns = [
+            column for column in ("material", label_column, "empresa", "anio_tarifa",
+                                  self.tariff.price_column, "unidad")
+            if column in self.tariff.columns
+        ]
+        columns = list(dict.fromkeys(columns))
+        groups: dict[tuple[str, str], list[int]] = {}
+        for index, row in enumerate(self.tariff.rows):
+            material = " ".join(row.get("material", "").casefold().split())
+            assay = " ".join(row.get("ensayo", "").casefold().split())
+            if material and assay and row.get("empresa", "").strip():
+                groups.setdefault((material, assay), []).append(index)
+        self.comparable_groups = [
+            indices for indices in groups.values()
+            if len({self.tariff.rows[index]["empresa"].strip().casefold()
+                    for index in indices}) > 1
+        ]
+        self.comparable_rows = {index for group in self.comparable_groups for index in group}
         with QSignalBlocker(self.table):
             self.table.clear()
             self.table.setRowCount(len(self.tariff.rows))
             self.table.setColumnCount(len(columns) + 2)
             self.table.setHorizontalHeaderLabels(
-                [column.replace("_", " ").capitalize() for column in columns] + ["Cantidad", "Importe"]
+                ["Año tarifa" if column == "anio_tarifa" else column.replace("_", " ").capitalize()
+                 for column in columns] + ["Cantidad", "Importe"]
             )
             for index, row in enumerate(self.tariff.rows):
                 for column, key in enumerate(columns):
@@ -371,8 +411,23 @@ class SdaWindow(QDialog):
                 amount = QTableWidgetItem("")
                 amount.setFlags(amount.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.table.setItem(index, len(columns) + 1, amount)
+        self._order_tariff()
         self._filter_tariff()
         self._update_totals()
+
+    def _order_tariff(self, *_args) -> None:
+        """Agrupa visualmente las coincidencias sin alterar los índices ni las cantidades."""
+        if self.multiple_companies.isChecked():
+            order = [index for group in self.comparable_groups for index in group]
+            order.extend(index for index in range(len(self.tariff.rows))
+                         if index not in self.comparable_rows)
+        else:
+            order = range(len(self.tariff.rows))
+        header = self.table.verticalHeader()
+        for position, index in enumerate(order):
+            current = header.visualIndex(index)
+            if current != position:
+                header.moveSection(current, position)
 
     def _quantity_changed(self, item: QTableWidgetItem) -> None:
         """Recalcula y filtra tras editar una cantidad."""
@@ -397,7 +452,10 @@ class SdaWindow(QDialog):
                     selected = number(quantity, "Cantidad") > 0
                 except ValueError:
                     selected = True
-            self.table.setRowHidden(index, not matches or (self.selected_only.isChecked() and not selected))
+            self.table.setRowHidden(
+                index, not matches or (self.selected_only.isChecked() and not selected)
+                or (self.multiple_companies.isChecked() and index not in self.comparable_rows),
+            )
 
     def _clear_quantities(self) -> None:
         """Retira las cantidades sin alterar la tarifa."""
@@ -603,69 +661,126 @@ class SdaWindow(QDialog):
         self._mark_dirty()
 
     def _edit_library(self) -> None:
-        """Edita las descripciones del CSV de la biblioteca externa."""
+        """Edita todos los campos de la tarifa y registra cada revisión."""
         try:
             original = self.tariff_path.read_bytes()
             if load_tariff(self.tariff_path) != self.tariff:
                 raise ValueError("La tarifa ha cambiado en disco. Vuelve a seleccionarla.")
+            history_path = self.tariff_path.with_name("tarifa_historial.md")
+            history_original = history_path.read_bytes() if history_path.exists() else None
+            history_text = history_original.decode("utf-8-sig") if history_original else ""
         except (OSError, UnicodeError, ValueError) as exc:
             QMessageBox.critical(self, TOOL_LABEL, str(exc))
             return
         dialog = QDialog(self)
-        dialog.setWindowTitle("Biblioteca de ensayos")
-        dialog.resize(900, 600)
+        dialog.setWindowTitle("Editar tarifa de ensayos")
+        dialog.resize(1200, 750)
         layout = QVBoxLayout(dialog)
         search = QLineEdit()
-        search.setPlaceholderText("Buscar ensayo, material o metodología…")
+        search.setPlaceholderText("Buscar en todos los campos…")
         layout.addWidget(search)
-        listing = QTableWidget(len(self.tariff.rows), 3)
-        listing.setHorizontalHeaderLabels(["Material", "Ensayo", "Metodología"])
+        columns = self.tariff.columns
+        if "descripcion" not in columns:
+            columns = (*columns, "descripcion")
+        listing = QTableWidget(len(self.tariff.rows), len(columns))
+        listing.setHorizontalHeaderLabels([column.replace("_", " ").capitalize() for column in columns])
         listing.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         listing.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        listing.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        listing.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        listing.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        listing.horizontalHeader().setStretchLastSection(True)
         for index, row in enumerate(self.tariff.rows):
-            for column, key in enumerate(("material", "ensayo", "metodologia")):
-                listing.setItem(index, column, QTableWidgetItem(row.get(key, "")))
+            for column, key in enumerate(columns):
+                value = row.get(key, "") if key != "descripcion" else row.get(key, description(row))
+                listing.setItem(index, column, QTableWidgetItem(value))
         layout.addWidget(listing, 1)
         layout.addWidget(QLabel("Descripción de la partida"))
         editor = QTextEdit()
+        editor.setMaximumHeight(100)
         layout.addWidget(editor)
-        descriptions = {row["id"]: description(row) for row in self.tariff.rows}
-        current = [-1]
+        revision_form = QFormLayout()
+        author = QLineEdit(getattr(self.app.report_settings, "document_author", ""))
+        author.setObjectName("tariffRevisionAuthor")
+        change_date = QLineEdit(date.today().strftime("%d/%m/%Y"))
+        change = QLineEdit()
+        revision_form.addRow("Autor del cambio", author)
+        revision_form.addRow("Fecha (DD/MM/AAAA)", change_date)
+        revision_form.addRow("Descripción del cambio", change)
+        layout.addLayout(revision_form)
+        layout.addWidget(QLabel("Registro de cambios de la tarifa"))
+        history_view = QPlainTextEdit(history_text)
+        history_view.setReadOnly(True)
+        history_view.setMaximumHeight(100)
+        layout.addWidget(history_view)
+        description_column = columns.index("descripcion")
 
         def select_row() -> None:
-            """Conserva el texto antes de cambiar de partida."""
-            if current[0] >= 0:
-                descriptions[self.tariff.rows[current[0]]["id"]] = editor.toPlainText()
-            current[0] = listing.currentRow()
-            editor.setPlainText(descriptions[self.tariff.rows[current[0]]["id"]]
-                                if current[0] >= 0 else "")
-            editor.setEnabled(current[0] >= 0)
+            """Muestra la descripción de la fila seleccionada."""
+            row = listing.currentRow()
+            with QSignalBlocker(editor):
+                editor.setPlainText(listing.item(row, description_column).text() if row >= 0 else "")
+            editor.setEnabled(row >= 0)
+
+        def update_description() -> None:
+            """Sincroniza la descripción multilínea con la tabla editable."""
+            row = listing.currentRow()
+            if row >= 0:
+                listing.item(row, description_column).setText(editor.toPlainText())
+
+        def update_editor(item: QTableWidgetItem) -> None:
+            """Refleja la descripción editada directamente en la tabla."""
+            if item.row() == listing.currentRow() and item.column() == description_column:
+                with QSignalBlocker(editor):
+                    editor.setPlainText(item.text())
 
         def filter_rows(text: str) -> None:
             """Filtra las partidas sin perder las descripciones editadas."""
-            for index, row in enumerate(self.tariff.rows):
+            for index in range(listing.rowCount()):
                 listing.setRowHidden(index, not all(
-                    word in " ".join(row.values()).casefold() for word in text.casefold().split()
+                    word in " ".join(listing.item(index, col).text()
+                                     for col in range(len(columns))).casefold()
+                    for word in text.casefold().split()
                 ))
 
         def save() -> None:
             """Guarda todas las descripciones si el CSV no ha cambiado externamente."""
-            if current[0] >= 0:
-                descriptions[self.tariff.rows[current[0]]["id"]] = editor.toPlainText()
+            rows = [
+                {key: listing.item(row, col).text() for col, key in enumerate(columns)}
+                for row in range(listing.rowCount())
+            ]
+            if any(row["id"].strip() != old["id"] for row, old in zip(rows, self.tariff.rows)):
+                answer = QMessageBox.question(
+                    dialog, TOOL_LABEL,
+                    "Cambiar identificadores puede impedir recuperar líneas de expedientes anteriores. "
+                    "¿Continuar?",
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
             try:
-                if self.tariff_path.read_bytes() != original:
-                    raise ValueError("La tarifa ha cambiado en disco. No se han guardado los cambios.")
-                self.tariff = save_tariff(self.tariff_path, self.tariff, descriptions)
+                quantities = [
+                    self.table.item(index, self.table.columnCount() - 2).text()
+                    for index in range(self.table.rowCount())
+                ]
+                edited = type(self.tariff)(columns, self.tariff.price_column, self.tariff.rows)
+                self.tariff = save_tariff_revision(
+                    self.tariff_path, edited, rows, original=original,
+                    history_original=history_original, author=author.text(),
+                    change_date=change_date.text(), change=change.text(),
+                )
             except (OSError, UnicodeError, ValueError) as exc:
                 QMessageBox.critical(dialog, TOOL_LABEL, f"No se puede guardar la biblioteca:\n{exc}")
                 return
+            self._populate_tariff()
+            with QSignalBlocker(self.table):
+                for index, quantity in enumerate(quantities):
+                    self.table.item(index, self.table.columnCount() - 2).setText(quantity)
             self._filter_tariff()
+            self._update_totals()
             self._mark_dirty()
             dialog.accept()
 
         listing.itemSelectionChanged.connect(select_row)
+        listing.itemChanged.connect(update_editor)
+        editor.textChanged.connect(update_description)
         search.textChanged.connect(filter_rows)
         buttons = QHBoxLayout()
         save_button = QPushButton("Guardar")
@@ -775,7 +890,8 @@ class SdaWindow(QDialog):
             ) != QMessageBox.StandardButton.Yes:
                 return
             folder = generate(data, self.tariff, self.history_destination, self.document_destination,
-                              self.template_path, names, billing, overwrite=existing)
+                              self.template_path, names, billing, overwrite=existing,
+                              settings=self.app.report_settings)
         except (OSError, ValueError, TypeError) as exc:
             QMessageBox.critical(self, TOOL_LABEL, f"No se ha podido generar el expediente:\n{exc}")
             return

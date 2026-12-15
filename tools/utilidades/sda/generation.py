@@ -13,9 +13,19 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
+from typing import TYPE_CHECKING
+from uuid import uuid4
+from xml.dom import Node, minidom
+from xml.parsers.expat import ExpatError
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 from zipfile import BadZipFile, ZipFile
+
+from tools._library_history import add_revision
+from tools._shared.document_layout import TABLE_ALTERNATE_BACKGROUND
+
+if TYPE_CHECKING:
+    from budget_reports import ReportSettings
 
 
 FIELDS = (
@@ -179,6 +189,59 @@ def save_tariff(path: Path, tariff: Tariff, descriptions: dict[str, str]) -> Tar
     return load_tariff(path)
 
 
+def save_tariff_revision(
+    path: Path, tariff: Tariff, rows: list[dict[str, str]], *,
+    original: bytes, history_original: bytes | None,
+    author: str, change_date: str, change: str,
+) -> Tariff:
+    """Valida y guarda la tarifa junto con su registro de cambios."""
+    history_path = path.with_name("tarifa_historial.md")
+    history_text = history_original.decode("utf-8-sig") if history_original is not None else ""
+    updated_history = add_revision(history_text, author, change_date, change).encode("utf-8")
+    staged: list[Path] = []
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8-sig", newline="", dir=path.parent, delete=False,
+        ) as stream:
+            csv_temp = Path(stream.name)
+            staged.append(csv_temp)
+            writer = csv.DictWriter(stream, fieldnames=tariff.columns, delimiter=";")
+            writer.writeheader()
+            writer.writerows(rows)
+        validated = load_tariff(csv_temp)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            history_temp = Path(stream.name)
+            staged.append(history_temp)
+            stream.write(updated_history)
+        rollback = None
+        if history_original is not None:
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+                rollback = Path(stream.name)
+                staged.append(rollback)
+                stream.write(history_original)
+        current_history = history_path.read_bytes() if history_path.exists() else None
+        if path.read_bytes() != original or current_history != history_original:
+            raise ValueError("La tarifa o su historial han cambiado en disco. Vuelve a abrir el editor.")
+        os.replace(history_temp, history_path)
+        try:
+            os.replace(csv_temp, path)
+        except OSError as exc:
+            try:
+                if rollback is None:
+                    history_path.unlink()
+                else:
+                    os.replace(rollback, history_path)
+            except OSError as rollback_error:
+                raise OSError(
+                    f"No se guardó la tarifa y no se pudo restaurar su historial: {rollback_error}"
+                ) from exc
+            raise
+        return validated
+    finally:
+        for temporary in staged:
+            temporary.unlink(missing_ok=True)
+
+
 def load_categories(path: Path) -> list[dict[str, str]]:
     """Lee las categorías SDA incluidas con la utilidad."""
     try:
@@ -324,7 +387,7 @@ def _xml_text(value: str) -> str:
     return escape(value)
 
 
-def _fields(xml: str, values: dict[str, str]) -> str:
+def _fields(xml: str, values: dict[str, str], displays: dict[str, str] | None = None) -> str:
     """Actualiza las declaraciones y las apariciones visibles de los campos."""
     for name, value in values.items():
         declaration = re.compile(
@@ -334,7 +397,7 @@ def _fields(xml: str, values: dict[str, str]) -> str:
         xml, count = declaration.subn(lambda match: match.group(1) + attribute + match.group(2), xml)
         if not count:
             raise ValueError(f"La plantilla SDA no contiene el campo {name}.")
-        content = _xml_text(value).replace("\n", "<text:line-break/>")
+        content = _xml_text(displays.get(name, value) if displays else value).replace("\n", "<text:line-break/>")
         xml = re.sub(
             rf'(<text:user-field-get text:name="{re.escape(name)}"[^>]*?)/>',
             lambda match: match.group(1) + ">" + content + "</text:user-field-get>", xml,
@@ -346,12 +409,80 @@ def _fields(xml: str, values: dict[str, str]) -> str:
     return xml
 
 
-def _paragraphs(value: str, opening: str) -> str:
-    """Genera párrafos con el estilo del marcador sustituido."""
-    return "".join(
-        f'{opening}<text:span text:style-name="SdaDatoNormal">{_xml_text(line)}</text:span></text:p>'
-        for line in value.splitlines() if line.strip()
+def _list_parts(value: str) -> list[tuple[bool, list[str]]]:
+    """Separa líneas con viñeta de párrafos normales sin confundir guiones internos."""
+    parts: list[tuple[bool, list[str]]] = []
+    for line in value.splitlines():
+        match = re.match(r"^\s*-\s+(\S.*)$", line)
+        bullet = match is not None
+        text = match.group(1) if match else line
+        if parts and parts[-1][0] == bullet:
+            parts[-1][1].append(text)
+        else:
+            parts.append((bullet, [text]))
+    return parts
+
+
+def _bullet_list(lines: list[str], opening: str, list_style: str) -> str:
+    """Construye una lista ODT editable con el estilo de párrafo de origen."""
+    items = "".join(
+        f'<text:list-item>{opening}<text:span text:style-name="SdaDatoNormal">'
+        f'{_xml_text(line)}</text:span></text:p></text:list-item>'
+        for line in lines
     )
+    return f'<text:list text:style-name="{list_style}">{items}</text:list>'
+
+
+def _paragraphs(value: str, opening: str, list_style: str) -> str:
+    """Genera párrafos con el estilo del marcador sustituido."""
+    result = []
+    for bullet, lines in _list_parts(value):
+        if bullet:
+            result.append(_bullet_list(lines, opening, list_style))
+        else:
+            result.extend(
+                f'{opening}<text:span text:style-name="SdaDatoNormal">{_xml_text(line)}</text:span></text:p>'
+                for line in lines if line.strip()
+            )
+    return "".join(result)
+
+
+def _expand_list_fields(xml: str, markers: dict[str, str], list_style: str) -> str:
+    """Sustituye marcadores por listas reales conservando los estilos circundantes."""
+    for marker, value in markers.items():
+        paragraph = re.compile(r'<text:p(?=[\s>])(?:(?!/>)[^>])*>.*?</text:p>', re.S)
+
+        def replace(match: re.Match[str]) -> str:
+            """Parte el párrafo solo cuando contiene el marcador del campo."""
+            original = match.group()
+            if marker not in original:
+                return original
+            opening = re.match(r'<text:p(?=[\s>])(?:(?!/>)[^>])*>', original)
+            if opening is None:
+                raise ValueError("No se puede localizar el párrafo del listado SDA.")
+            before, after = original.split(marker, 1)
+            stack: list[str] = []
+            for tag in re.finditer(r'<(/?)text:span(?:\s[^>]*)?>', before):
+                if tag.group(1):
+                    if stack:
+                        stack.pop()
+                elif not tag.group().endswith("/>"):
+                    stack.append(tag.group())
+            close = "</text:span>" * len(stack)
+            reopen = "".join(stack)
+            result = before
+            for bullet, lines in _list_parts(value):
+                if bullet:
+                    result += close + "</text:p>" + _bullet_list(lines, opening.group(), list_style)
+                    result += opening.group() + reopen
+                else:
+                    result += "<text:line-break/>".join(_xml_text(line) for line in lines)
+            return result + after
+
+        xml = paragraph.sub(replace, xml)
+        if marker in xml:
+            raise ValueError("No se puede insertar el listado en este campo de la plantilla SDA.")
+    return xml
 
 
 def _plain_document_fields(xml: str, names: set[str]) -> str:
@@ -503,7 +634,7 @@ def _prepare_template(xml: str) -> str:
     if 'text:name="caracteristicas_lotes"' not in xml:
         xml = re.sub(
             r"<text:list [^>]*>(?:(?!</text:list>).)*Elemento/Lote</text:p></text:list-header></text:list>",
-            lambda _: '<text:p text:style-name="P48">' + field("caracteristicas_lotes") + "</text:p>",
+            lambda _: '<text:p>' + field("caracteristicas_lotes") + "</text:p>",
             xml, count=1, flags=re.S,
         )
     for name, marker in (*MARKERS.items(), ("total_sin_iva", "Tabla de elementos y unidades")):
@@ -554,14 +685,25 @@ def _prepare_template(xml: str) -> str:
     return xml
 
 
+def _sda_text_styles(settings: ReportSettings | None) -> dict:
+    """Usa los tamaños predeterminados de texto y lista definidos por la aplicación."""
+    from document_styles import ROLES
+
+    styles = dict(settings.text_styles) if settings is not None else {}
+    for role in ("body", "list"):
+        styles[role] = {"size": ROLES[role][1], **styles.get(role, {})}
+    return styles
+
+
 def budget_document(data: dict, lines: list[dict], summary: list[tuple[str, str]],
-                    template: Path) -> bytes:
+                    template: Path, settings: ReportSettings | None = None) -> bytes:
     """Genera el presupuesto con los estilos de los informes económicos."""
     from budget_reports import ReportSettings
     from odt_reports import _new_report, _tag
     from report_layout import CONTENT_WIDTH, _read_report_template_header
 
-    document = _new_report("PRESUPUESTO Y MEDICIONES", str(data.get("Asunto", "")), ReportSettings())
+    typography = ReportSettings(text_styles=_sda_text_styles(settings))
+    document = _new_report("PRESUPUESTO Y MEDICIONES", str(data.get("Asunto", "")), typography)
     header = _read_report_template_header(str(template))
     for index, graphic in enumerate(header["graphics"]):
         if graphic["section"] == "header":
@@ -624,7 +766,7 @@ def application_text(data: dict) -> str:
     return "\n".join(result)
 
 
-def _insert_competence(xml: str, text: str) -> str:
+def _insert_competence(xml: str, text: str, list_style: str = "SdaVinetas") -> str:
     """Rellena la acreditación existente o la añade en plantillas anteriores."""
     row_pattern = re.compile(
         r'<table:table-row(?:\s[^>]*)?>(?:(?!</table:table-row>).)*?'
@@ -656,7 +798,7 @@ def _insert_competence(xml: str, text: str) -> str:
         opening = re.search(r'<text:p(?:\s[^>]*)?>', cell.group(2))
         if opening is None:
             raise ValueError("La celda de acreditación debe contener un párrafo.")
-        content = _paragraphs(text, opening.group()) or opening.group() + "</text:p>"
+        content = _paragraphs(text, opening.group(), list_style) or opening.group() + "</text:p>"
         updated = existing[:cell.start(2)] + content + existing[cell.end(2):]
         start = row.end() + next_row.start(1)
         end = row.end() + next_row.end(1)
@@ -664,14 +806,229 @@ def _insert_competence(xml: str, text: str) -> str:
     added = (
         "<table:table-row>" + cells[0][0] + label_opening +
         "Acreditación de la competencia municipal</text:p></table:table-cell>" +
-        cells[1][0] + (_paragraphs(text, body_opening) or body_opening + "</text:p>") +
+        cells[1][0] + (_paragraphs(text, body_opening, list_style) or body_opening + "</text:p>") +
         "</table:table-cell></table:table-row>"
     )
     return xml[:row.end()] + added + xml[row.end():]
 
 
+def _style_initial_table(xml: str, styles_xml: str) -> str:
+    """Colorea las etiquetas de la tabla de datos sin alterar sus demás estilos."""
+    tables = re.finditer(r'<table:table(?=[\s>])[^>]*>.*?</table:table>', xml, re.S)
+    table = next((entry for entry in tables
+                  if 'text:name="Aplicacion_presupuestaria"' in entry.group()), None)
+    if table is None:
+        raise ValueError("La plantilla SDA no contiene la tabla inicial de datos.")
+    definitions: list[str] = []
+    generated: dict[str, str] = {}
+
+    def color_row(row: re.Match[str]) -> str:
+        """Copia el estilo de la primera celda y cambia únicamente el fondo."""
+        def color_cell(cell: re.Match[str]) -> str:
+            """Crea un estilo equivalente con fondo azul claro."""
+            tag = cell.group()
+            name_match = re.search(r'table:style-name="([^"]+)"', tag)
+            source_name = name_match.group(1) if name_match else ""
+            if source_name not in generated:
+                new_name = "SdaEtiqueta" + uuid4().hex
+                generated[source_name] = new_name
+                if source_name:
+                    pattern = (r'<style:style\b(?=[^>]*style:name="' + re.escape(source_name)
+                               + r'")(?=[^>]*style:family="table-cell")[^>]*(?:/>|>.*?</style:style>)')
+                    source = re.search(pattern, xml + styles_xml, re.S)
+                    if source is None:
+                        raise ValueError(f"No se encuentra el estilo de celda SDA: {source_name}")
+                    definition = re.sub(r'style:name="[^"]+"', f'style:name="{new_name}"',
+                                        source.group(), count=1)
+                    if definition.endswith("/>"):
+                        definition = definition[:-2] + "></style:style>"
+                else:
+                    definition = f'<style:style style:name="{new_name}" style:family="table-cell"></style:style>'
+                properties = re.search(r'<style:table-cell-properties\b[^>]*', definition)
+                if properties:
+                    element = properties.group()
+                    element = re.sub(r'\sfo:background-color="[^"]*"', "", element)
+                    if element.endswith("/"):
+                        element = element[:-1].rstrip() + f' fo:background-color="{TABLE_ALTERNATE_BACKGROUND}"/'
+                    else:
+                        element += f' fo:background-color="{TABLE_ALTERNATE_BACKGROUND}"'
+                    definition = definition[:properties.start()] + element + definition[properties.end():]
+                else:
+                    definition = definition.replace(
+                        "</style:style>",
+                        f'<style:table-cell-properties fo:background-color="{TABLE_ALTERNATE_BACKGROUND}"/>'
+                        "</style:style>", 1,
+                    )
+                definitions.append(definition)
+            replacement = f'table:style-name="{generated[source_name]}"'
+            if name_match:
+                return tag[:name_match.start()] + replacement + tag[name_match.end():]
+            return tag.replace("<table:table-cell", "<table:table-cell " + replacement, 1)
+
+        return re.sub(r'<table:table-cell(?=[\s>])[^>]*>', color_cell, row.group(), count=1)
+
+    updated = re.sub(r'<table:table-row(?=[\s>])[^>]*>.*?</table:table-row>',
+                     color_row, table.group(), flags=re.S)
+    xml = xml[:table.start()] + updated + xml[table.end():]
+    if "<office:automatic-styles/>" in xml:
+        return xml.replace(
+            "<office:automatic-styles/>",
+            "<office:automatic-styles>" + "".join(definitions) + "</office:automatic-styles>", 1,
+        )
+    updated, count = re.subn(
+        r"</office:automatic-styles>", lambda match: "".join(definitions) + match.group(),
+        xml, count=1,
+    )
+    if count != 1:
+        raise ValueError("La plantilla SDA no contiene los estilos automáticos.")
+    return updated
+
+
+def _style_document_typography(xml: str, styles_xml: str, settings: ReportSettings | None) -> str:
+    """Aplica los estilos comunes al cuerpo sin modificar la cabecera ni el pie SDA."""
+    from copy import deepcopy
+    from budget_reports import ReportSettings
+    from document_styles import ROLES, odt_typography
+    from odt_reports import _new_report, _tag
+
+    text_styles = _sda_text_styles(settings)
+    report = _new_report("", "", ReportSettings(text_styles=text_styles))
+    common = ElementTree.fromstring(report._styles_xml())
+    report_styles = {
+        element.get(_tag("style:name")): element
+        for element in common.iter(_tag("style:style"))
+        if element.get(_tag("style:family")) == "paragraph"
+    }
+    roles = {}
+    for role, name in (("body", "ReportBody"), ("title", "ReportTitle"),
+                       ("table", "TableText"), ("table_header", "TableHeader"),
+                       ("list", "ReportBody")):
+        style = deepcopy(report_styles[name])
+        if role == "list":
+            odt_typography(style, text_styles.get(role, {}), _tag)
+        roles[role] = style.find(_tag("style:text-properties")).attrib.copy()
+    for level in range(1, 7):
+        role = f"heading{level}"
+        style = deepcopy(report_styles["ReportBody"])
+        props = style.find(_tag("style:text-properties"))
+        props.set(_tag("fo:font-size"), f"{ROLES[role][1]:g}pt")
+        props.set(_tag("fo:font-weight"), "bold")
+        odt_typography(style, text_styles.get(role, {}), _tag)
+        roles[role] = props.attrib.copy()
+
+    document = minidom.parseString(xml.encode("utf-8"))
+    source_styles = minidom.parseString(styles_xml.encode("utf-8"))
+    office_ns = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+    text_ns = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+    style_ns = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+    table_ns = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+    auto = document.getElementsByTagNameNS(office_ns, "automatic-styles")[0]
+    body = document.getElementsByTagNameNS(office_ns, "text")[0]
+    originals = {}
+    for source in (source_styles, document):
+        for style in source.getElementsByTagNameNS(style_ns, "style"):
+            originals[(style.getAttributeNS(style_ns, "family"),
+                       style.getAttributeNS(style_ns, "name"))] = style
+    generated: dict[tuple[str, str, str], str] = {}
+
+    def clone_style(family: str, name: str, role: str) -> str:
+        """Crea un estilo por función y conserva las propiedades no tipográficas."""
+        key = family, name, role
+        if key in generated:
+            return generated[key]
+        original = originals.get((family, name))
+        if original is None:
+            if name:
+                raise ValueError(f"No se encuentra el estilo {family} de la plantilla SDA: {name}")
+            style = document.createElementNS(style_ns, "style:style")
+            style.setAttributeNS(style_ns, "style:family", family)
+        else:
+            style = document.importNode(original, True)
+        new_name = "SdaComun" + uuid4().hex
+        style.setAttributeNS(style_ns, "style:name", new_name)
+        properties = next((child for child in style.childNodes
+                           if child.nodeType == Node.ELEMENT_NODE
+                           and child.namespaceURI == style_ns
+                           and child.localName == "text-properties"), None)
+        if properties is None:
+            properties = document.createElementNS(style_ns, "style:text-properties")
+            style.appendChild(properties)
+        for attribute in ("font-name", "font-name-asian", "font-name-complex"):
+            if properties.hasAttributeNS(style_ns, attribute):
+                properties.removeAttributeNS(style_ns, attribute)
+        for attribute, value in roles[role].items():
+            namespace, local = attribute[1:].split("}", 1)
+            if family == "text" and local in {"font-weight", "font-style"} and role not in {
+                "title", "table_header", "heading1", "heading2", "heading3",
+                "heading4", "heading5", "heading6",
+            }:
+                continue
+            prefix = "fo" if namespace == "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" else "style"
+            properties.setAttributeNS(namespace, f"{prefix}:{local}", value)
+        if family == "paragraph":
+            paragraph = next((child for child in style.childNodes
+                              if child.nodeType == Node.ELEMENT_NODE
+                              and child.namespaceURI == style_ns
+                              and child.localName == "paragraph-properties"), None)
+            if paragraph is None:
+                paragraph = document.createElementNS(style_ns, "style:paragraph-properties")
+                style.appendChild(paragraph)
+            paragraph.setAttributeNS(
+                "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",
+                "fo:line-height", "115%",
+            )
+        auto.appendChild(style)
+        generated[key] = new_name
+        return new_name
+
+    title_seen = False
+
+    def visit(node, in_table: bool = False, in_list: bool = False,
+              first_cell: bool = False, role: str = "body") -> None:
+        """Asigna estilos por función a párrafos y fragmentos del cuerpo."""
+        nonlocal title_seen
+        if node.nodeType != Node.ELEMENT_NODE:
+            return
+        namespace, name = node.namespaceURI, node.localName
+        if namespace == table_ns and name == "table":
+            in_table = True
+        if namespace == table_ns and name == "table-cell":
+            previous = node.previousSibling
+            while previous is not None and previous.nodeType != Node.ELEMENT_NODE:
+                previous = previous.previousSibling
+            first_cell = previous is None
+        if namespace == text_ns and name == "list-item":
+            in_list = True
+        if namespace == text_ns and name in {"p", "h"}:
+            if name == "h":
+                raw_level = node.getAttributeNS(text_ns, "outline-level")
+                level = int(raw_level) if raw_level.isdigit() else 1
+                role = f"heading{max(1, min(level, 6))}"
+            elif in_table:
+                role = "table_header" if first_cell else "table"
+            elif in_list:
+                role = "list"
+            elif node.parentNode is body and not title_seen and node.firstChild:
+                role, title_seen = "title", True
+            elif node.getAttributeNS(text_ns, "style-name") == "SdaNombreExpediente":
+                role = "heading2"
+            else:
+                role = "body"
+            original = node.getAttributeNS(text_ns, "style-name")
+            node.setAttributeNS(text_ns, "text:style-name", clone_style("paragraph", original, role))
+        elif namespace == text_ns and name == "span":
+            original = node.getAttributeNS(text_ns, "style-name")
+            node.setAttributeNS(text_ns, "text:style-name", clone_style("text", original, role))
+        for child in list(node.childNodes):
+            visit(child, in_table, in_list, first_cell, role)
+
+    visit(body)
+    return document.toxml()
+
+
 def render_document(data: dict, lines: list[dict], summary: list[tuple[str, str]],
-                    template: Path, billing: dict[str, str] | None = None) -> bytes:
+                    template: Path, billing: dict[str, str] | None = None,
+                    settings: ReportSettings | None = None) -> bytes:
     """Rellena la plantilla y devuelve un ODT sin modificar el original."""
     try:
         from budget_reports import amount_in_words
@@ -698,13 +1055,7 @@ def render_document(data: dict, lines: list[dict], summary: list[tuple[str, str]
                 f"Presupuesto base de licitación sin IVA: {money(base)} € ({amount_in_words(base)})."
             )
             if '<text:user-field-get text:name="Encabezado_lotes"' in xml:
-                values["Encabezado_lotes"] = LOTS_HEADING if optional["caracteristicas_lotes"] else ""
-                if not optional["caracteristicas_lotes"]:
-                    xml = re.sub(
-                        r'<text:list(?=[\s>])[^>]*>(?:(?!</text:list>).)*?'
-                        r'<text:user-field-get text:name="Encabezado_lotes"'
-                        r'(?:(?!</text:list>).)*?</text:list>', "", xml, count=1, flags=re.S,
-                    )
+                values["Encabezado_lotes"] = LOTS_HEADING
             for name, value in optional.items():
                 if f'<text:user-field-get text:name="{name}"' not in xml:
                     if value:
@@ -717,13 +1068,36 @@ def render_document(data: dict, lines: list[dict], summary: list[tuple[str, str]
             competence = str(data.get("acreditacion_competencia", DEFAULT_COMPETENCE))
             if not category and any(marker.search(value) for value in (*values.values(), competence, xml)):
                 raise ValueError("Selecciona una categoría SDA para sustituir el marcador de categoría.")
+            for name in (*FIELDS, *BILLING_FIELDS, *OPTIONAL_FIELDS):
+                if name in values and name not in {"Nombre_expediente", "total_sin_iva"}:
+                    values[name] = values[name].strip() or "No procede"
+            competence = competence.strip() or "No procede"
             values = {name: marker.sub(lambda _: category, value) for name, value in values.items()}
             competence = marker.sub(lambda _: category, competence)
             xml = marker.sub(lambda _: _xml_text(category).replace('"', "&quot;"), xml)
-            xml = _fields(xml, {**values, **header_values})
+            xml = _style_initial_table(xml, styles)
+            list_style = "SdaVinetas" + uuid4().hex
+            markers = {
+                f"SdaListado{uuid4().hex}": value
+                for value in values.values() if any(bullet for bullet, _ in _list_parts(value))
+            }
+            displays = {
+                name: next((key for key, text in markers.items() if text == value), value)
+                for name, value in values.items()
+            }
+            xml = _fields(xml, {**values, **header_values}, displays)
             styles = _fields(styles, header_values)
-            xml = _insert_competence(xml, competence)
+            xml = _insert_competence(xml, competence, list_style)
             xml = _plain_document_fields(xml, set(values) | set(header_values))
+            xml = _expand_list_fields(xml, markers, list_style)
+            list_definition = (
+                f'<text:list-style style:name="{list_style}">'
+                '<text:list-level-style-bullet text:level="1" text:bullet-char="•">'
+                '<style:list-level-properties text:space-before="0.5cm" text:min-label-width="0.5cm"/>'
+                '</text:list-level-style-bullet></text:list-style>'
+            )
+            xml = xml.replace("</office:automatic-styles>", list_definition + "</office:automatic-styles>", 1)
+            xml = _style_document_typography(xml, styles, settings)
             ElementTree.fromstring(xml)
             ElementTree.fromstring(styles)
             output = BytesIO()
@@ -736,7 +1110,7 @@ def render_document(data: dict, lines: list[dict], summary: list[tuple[str, str]
                         content = styles.encode("utf-8")
                     target.writestr(entry, content)
             return output.getvalue()
-    except (BadZipFile, KeyError, UnicodeError, ElementTree.ParseError) as exc:
+    except (BadZipFile, KeyError, UnicodeError, ElementTree.ParseError, ExpatError) as exc:
         raise ValueError(f"La plantilla SDA no es válida: {exc}") from exc
 
 
@@ -781,7 +1155,8 @@ def validate_document_names(names: tuple[str, str], destination: Path,
 def generate(data: dict, tariff: Tariff, data_destination: Path, document_destination: Path,
              template: Path, document_names: tuple[str, str] | None = None,
              billing: dict[str, str] | None = None,
-             overwrite: dict[str, bytes] | None = None) -> Path:
+             overwrite: dict[str, bytes] | None = None, *,
+             settings: ReportSettings | None = None) -> Path:
     """Guarda los datos versionados y los documentos en sus destinos separados."""
     if not data_destination.is_dir() or not document_destination.is_dir():
         raise ValueError("Selecciona carpetas existentes para los datos y los documentos.")
@@ -802,8 +1177,8 @@ def generate(data: dict, tariff: Tariff, data_destination: Path, document_destin
         elif path.exists() or path.is_symlink():
             raise ValueError(f"Ya existe un archivo con ese nombre: {path}")
     lines, summary = calculate(data, tariff)
-    budget = budget_document(data, lines, summary, template)
-    document = render_document(data, lines, summary, template, billing)
+    budget = budget_document(data, lines, summary, template, settings)
+    document = render_document(data, lines, summary, template, billing, settings)
     expedition = (
         safe_name(f"GEX {data.get('Agno', '')}-{data.get('Num_expediente', '')}")
         if data.get("Num_expediente") else "Sin expediente"

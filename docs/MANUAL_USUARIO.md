@@ -129,8 +129,10 @@ En **Datos del contrato**, introduce el número y el texto de cada aplicación
 presupuestaria y usa **Añadir** para incorporar más. El nombre del expediente
 aparece bajo el título del documento. Los apartados de requisitos, ofertas,
 características, mejoras, costes y otra documentación técnica son opcionales.
-El encabezado de características comunes de los lotes solo se incluye si se
-rellenan las características de cada elemento o lote.
+El encabezado de características comunes de los lotes se conserva cuando está
+presente en la plantilla; si no se indican características, muestra «No procede».
+Los campos de los apartados sin información también se rellenan con «No procede»
+en el documento generado, sin modificar los datos guardados del expediente.
 En los textos del formulario, `{{categoría-SDA}}` se sustituye por la categoría
 seleccionada. Los valores insertados en el documento se convierten en texto
 editable sin sombreado de campo; cambiar uno después no modifica las demás
@@ -150,14 +152,28 @@ carpeta **Plantilla** de la biblioteca; la elección se recuerda. Al modificarla
 de usuario y la fila de aplicación presupuestaria para que la generación pueda
 localizar los datos. Las plantillas anteriores con marcadores se adaptan al
 generar sin modificarlas. La plantilla de la biblioteca incluye la fila de
-acreditación y el pie con «Pág. X de Y».
+acreditación y el pie con «Pág. X de Y». El documento técnico y el presupuesto
+utilizan la tipografía configurada para los informes del proyecto; la cabecera y
+el pie del documento técnico se conservan de la plantilla SDA. El texto normal y
+las listas usan 10 pt por defecto, salvo que se configure otro tamaño.
 
-En **Tarifa y presupuesto**, la tabla muestra el ensayo, el precio, la cantidad
-y el importe; la búsqueda también consulta el resto de datos. Con **Carpeta de
-biblioteca** se elige otra biblioteca externa completa. **Editar biblioteca de
-ensayos** permite consultar y modificar las descripciones de su CSV. La columna
-`descripcion` también puede editarse directamente en el
-CSV. Los textos iniciales son básicos y reproducen las metodologías de la
+En **Tarifa y presupuesto**, la tabla muestra el material, el ensayo, la empresa,
+el año de tarifa, el precio y la unidad cuando están disponibles, además de la
+cantidad y el importe. La búsqueda también consulta el resto de datos. La opción
+**Solo ensayos con varias empresas** agrupa las líneas con igual material y nombre
+de ensayo de distintas empresas; comprueba la metodología y la unidad antes de
+comparar los precios, pues el nombre coincidente no garantiza su equivalencia.
+En los campos de texto del contrato, comienza cada elemento en una línea nueva
+con `- ` para generar una lista editable con viñetas en el documento SDA.
+Cada línea conserva su propia cantidad y precio. Con **Carpeta de
+biblioteca** se elige otra biblioteca externa completa; el indicador verde señala
+que se han comprobado sus recursos obligatorios. **Editar biblioteca de ensayos**
+permite modificar todos los campos de las líneas de la tarifa. Cada guardado
+requiere autor y fecha y añade una entrada con su descripción al registro
+`Datos/tarifa_historial.md`, visible en el editor. El registro conserva los
+datos de las revisiones, no copias antiguas de la tarifa. Cambiar un identificador
+puede impedir la recuperación de líneas de expedientes anteriores. Los textos
+iniciales son básicos y reproducen las metodologías de la
 fuente: revisa las descripciones y la vigencia de las normas antes de usarlas.
 
 Elige la **Carpeta de salida (documentos y presupuestos)**, donde se guardarán

@@ -18,16 +18,19 @@ from zipfile import ZipFile
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QFileDialog, QLineEdit, QMessageBox, QPushButton, QTableWidgetItem, QTextEdit,
+    QApplication, QDialog, QFileDialog, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QTextEdit,
 )
 from PySide6.QtGui import QDesktopServices
 
 from budget_qt_window import BudgetMainWindow
+from budget_reports import ReportSettings
 from tools.utilidades.sda.generation import (
-    CONTRACT_VALUE_TEXT, DEFAULT_COMPETENCE, LOTS_HEADING, _insert_competence, _prepare_template,
+    CONTRACT_VALUE_TEXT, DEFAULT_COMPETENCE, LOTS_HEADING, _expand_list_fields, _insert_competence, _prepare_template,
     calculate, default_document_names, generate, history,
     import_old_history, load_billing, load_library, load_tariff, migrate_library_history, prepare_library, save_tariff,
+    save_tariff_revision,
 )
+from tools._library_history import read_revisions
 from tests.sda_fixtures import create_library
 
 
@@ -253,7 +256,10 @@ class SdaGenerationTests(unittest.TestCase):
             department = [item for item in body.findall(".//text:span", NS)
                           if "".join(item.itertext()) == "Departamento de prueba"]
             self.assertEqual(len(department), 1)
-            self.assertEqual(department[0].get("{%s}style-name" % NS["text"]), "SdaDatoNormal")
+            department_style = department[0].get("{%s}style-name" % NS["text"])
+            style = next(element for element in body.findall(".//style:style", NS)
+                         if element.get("{%s}name" % NS["style"]) == department_style)
+            self.assertEqual(style.find("style:text-properties", NS).get("{%s}color" % NS["fo"]), "#000000")
             self.assertEqual(len(history(destination, "123 prueba")), 2)
             self.assertEqual(history(destination, "ninguna coincidencia"), [])
 
@@ -302,8 +308,8 @@ class SdaGenerationTests(unittest.TestCase):
         self.assertIn("Ley 9/2017", DEFAULT_COMPETENCE)
         self.assertIn("Ayuntamiento", DEFAULT_COMPETENCE)
 
-    def test_title_format_and_conditional_lots_heading(self) -> None:
-        """Centra y destaca el nombre y solo muestra el apartado cuando hay lotes."""
+    def test_title_format_and_lots_heading(self) -> None:
+        """Centra el nombre y conserva el apartado de lotes aunque esté vacío."""
         with TemporaryDirectory() as directory:
             data, documents = Path(directory) / "datos", Path(directory) / "documentos"
             data.mkdir()
@@ -317,18 +323,24 @@ class SdaGenerationTests(unittest.TestCase):
                 record = json.loads((folder / "datos.json").read_text(encoding="utf-8"))
                 with ZipFile(documents / record["archivo"]) as archive:
                     root = ET.fromstring(archive.read("content.xml"))
-                self.assertEqual(LOTS_HEADING in "".join(root.itertext()), bool(characteristics))
+                self.assertIn(LOTS_HEADING, "".join(root.itertext()))
+                if not characteristics:
+                    declarations = {
+                        item.get("{%s}name" % NS["text"]): item.get("{%s}string-value" % NS["office"])
+                        for item in root.findall(".//text:user-field-decl", NS)
+                    }
+                    self.assertEqual(declarations["caracteristicas_lotes"], "No procede")
                 paragraph = next(p for p in root.findall(".//text:p", NS)
-                                 if p.get("{%s}style-name" % NS["text"]) == "SdaNombreExpediente")
-                self.assertEqual(paragraph.get("{%s}style-name" % NS["text"]), "SdaNombreExpediente")
+                                 if "Nombre del expediente" in "".join(p.itertext()))
                 style_ns = "urn:oasis:names:tc:opendocument:xmlns:style:1.0"
                 fo_ns = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
+                paragraph_style = paragraph.get("{%s}style-name" % NS["text"])
                 style = next(s for s in root.iter(f"{{{style_ns}}}style")
-                             if s.get(f"{{{style_ns}}}name") == "SdaNombreExpediente")
+                             if s.get(f"{{{style_ns}}}name") == paragraph_style)
                 self.assertEqual(style.find(f"{{{style_ns}}}paragraph-properties").get(f"{{{fo_ns}}}text-align"),
                                  "center")
                 text_props = style.find(f"{{{style_ns}}}text-properties")
-                self.assertEqual(text_props.get(f"{{{fo_ns}}}font-size"), "13pt")
+                self.assertEqual(text_props.get(f"{{{fo_ns}}}font-size"), "12pt")
                 self.assertEqual(text_props.get(f"{{{fo_ns}}}font-weight"), "bold")
 
     def test_inserted_text_is_plain_and_category_marker_is_resolved(self) -> None:
@@ -369,7 +381,177 @@ class SdaGenerationTests(unittest.TestCase):
                 self.assertEqual(properties.get(background), "transparent")
             amount = next(span for span in body.findall(".//text:span", NS)
                           if "Presupuesto base de licitación sin IVA:" in "".join(span.itertext()))
-            self.assertEqual(amount.get("{%s}style-name" % NS["text"]), "SdaDatoImporte")
+            amount_style = amount.get("{%s}style-name" % NS["text"])
+            style = next(element for element in body.findall(".//style:style", NS)
+                         if element.get(name_attr) == amount_style)
+            self.assertEqual(style.find("style:text-properties", NS).get(weight), "bold")
+
+    def test_sda_lists_are_editable_and_initial_table_has_color(self) -> None:
+        """Genera viñetas ODT para líneas con guion y colorea solo la columna de etiquetas."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            documents = root / "documentos"
+            documents.mkdir()
+            data = {
+                **self.data,
+                "Objeto_del_contrato": "Realizar los ensayos:\n- Granulometría & tamizado\n- Límites\n"
+                                       "Después: revisión técnico-administrativa.",
+                "Lugar_de_Ejecucion": "- Laboratorio\n- Obra",
+                "acreditacion_competencia": "Según las competencias:\n- Primera\n- Segunda",
+            }
+            folder = generate(data, self.tariff, root, documents, self.template)
+            record = json.loads((folder / "datos.json").read_text(encoding="utf-8"))
+            with ZipFile(documents / record["archivo"]) as archive:
+                body = ET.fromstring(archive.read("content.xml"))
+            list_items = [
+                ["".join(item.itertext()) for item in entry.findall("text:list-item", NS)]
+                for entry in body.findall(".//text:list", NS)
+            ]
+            self.assertIn(["Granulometría & tamizado", "Límites"], list_items)
+            self.assertIn(["Laboratorio", "Obra"], list_items)
+            self.assertIn(["Primera", "Segunda"], list_items)
+            self.assertIn("revisión técnico-administrativa", "".join(body.itertext()))
+            for paragraph in body.findall(".//text:p", NS):
+                self.assertEqual(paragraph.findall("text:list", NS), [])
+            table = body.find(".//table:table", NS)
+            cells = table.find("table:table-row", NS).findall("table:table-cell", NS)
+            label_style = cells[0].get("{%s}style-name" % NS["table"])
+            self.assertNotEqual(label_style, cells[1].get("{%s}style-name" % NS["table"]))
+            style = next(element for element in body.findall(".//style:style", NS)
+                         if element.get("{%s}name" % NS["style"]) == label_style)
+            self.assertEqual(
+                style.find("style:table-cell-properties", NS).get("{%s}background-color" % NS["fo"]),
+                "#D9E5F5",
+            )
+            paragraphs = [
+                next(p for p in body.findall(".//text:p", NS) if "Realizar los ensayos" in "".join(p.itertext())),
+                next(p for p in body.findall(".//text:list-item/text:p", NS)
+                     if "Granulometría & tamizado" in "".join(p.itertext())),
+            ]
+            for paragraph in paragraphs:
+                name = paragraph.get("{%s}style-name" % NS["text"])
+                style = next(element for element in body.findall(".//style:style", NS)
+                             if element.get("{%s}name" % NS["style"]) == name)
+                self.assertEqual(style.find("style:text-properties", NS).get(
+                    "{%s}font-size" % NS["fo"]), "10pt")
+            with ZipFile(documents / record["presupuesto"]) as archive:
+                budget_styles = ET.fromstring(archive.read("styles.xml"))
+            budget_body = next(element for element in budget_styles.findall(".//style:style", NS)
+                               if element.get("{%s}name" % NS["style"]) == "ReportBody")
+            self.assertEqual(budget_body.find("style:text-properties", NS).get(
+                "{%s}font-size" % NS["fo"]), "10pt")
+
+    def test_empty_sections_show_no_procede_without_changing_saved_data(self) -> None:
+        """Los apartados vacíos se indican sin alterar el expediente original."""
+        empty = {
+            "requisitos_tecnicos": "   ", "condiciones_ofertas": "",
+            "caracteristicas_lotes": "", "mejoras_tecnicas": "",
+            "costes_salariales": "", "otra_documentacion": "",
+            "Lugar_de_Ejecucion": "", "acreditacion_competencia": "",
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            documents = root / "documentos"
+            documents.mkdir()
+            folder = generate({**self.data, **empty}, self.tariff, root, documents, self.template)
+            record = json.loads((folder / "datos.json").read_text(encoding="utf-8"))
+            self.assertEqual(record["datos"]["requisitos_tecnicos"], "   ")
+            self.assertEqual(record["datos"]["acreditacion_competencia"], "")
+            with ZipFile(documents / record["archivo"]) as archive:
+                body = ET.fromstring(archive.read("content.xml"))
+            declarations = {
+                item.get("{%s}name" % NS["text"]): item.get("{%s}string-value" % NS["office"])
+                for item in body.findall(".//text:user-field-decl", NS)
+            }
+            for name in empty:
+                if name != "acreditacion_competencia":
+                    self.assertEqual(declarations[name], "No procede", name)
+            competence = next(row for row in body.findall(".//table:table-row", NS)
+                              if "Acreditación de la competencia municipal" in "".join(row.itertext()))
+            self.assertIn("No procede", "".join(competence.itertext()))
+            self.assertEqual(declarations["Objeto_del_contrato"], self.data["Objeto_del_contrato"])
+
+    def test_project_typography_applies_to_both_documents_without_changing_sda_footer(self) -> None:
+        """Respeta la configuración tipográfica y conserva el pie de la plantilla SDA."""
+        settings = ReportSettings(text_styles={
+            "body": {"font": "Times New Roman", "size": 12},
+            "list": {"font": "Courier New", "size": 11},
+            "heading1": {"font": "Arial", "size": 15},
+            "table": {"font": "Times New Roman", "size": 9},
+        })
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            documents = root / "documentos"
+            documents.mkdir()
+            template = root / "plantilla.odt"
+            with ZipFile(self.template) as source, ZipFile(template, "w") as target:
+                for entry in source.infolist():
+                    content = source.read(entry.filename)
+                    if entry.filename == "content.xml":
+                        content = content.replace(
+                            b"<office:text>",
+                            b'<office:text><text:h text:outline-level="1">Apartado</text:h>', 1,
+                        )
+                    target.writestr(entry, content)
+            data = {**self.data, "Objeto_del_contrato": "Texto normal\n- Ensayo uno"}
+            folder = generate(data, self.tariff, root, documents, template, settings=settings)
+            record = json.loads((folder / "datos.json").read_text(encoding="utf-8"))
+            with ZipFile(documents / record["archivo"]) as archive:
+                body = ET.fromstring(archive.read("content.xml"))
+                styles = ET.fromstring(archive.read("styles.xml"))
+
+            def properties(element):
+                """Obtiene las propiedades tipográficas del estilo usado por un elemento."""
+                name = element.get("{%s}style-name" % NS["text"])
+                style = next(style for style in body.findall(".//style:style", NS)
+                             if style.get("{%s}name" % NS["style"]) == name)
+                return style.find("style:text-properties", NS)
+
+            paragraph = next(p for p in body.findall(".//text:p", NS)
+                             if "Texto normal" in "".join(p.itertext()))
+            body_props = properties(paragraph)
+            self.assertEqual(body_props.get("{%s}font-family" % NS["fo"]), "Times New Roman")
+            self.assertEqual(body_props.get("{%s}font-size" % NS["fo"]), "12pt")
+            span = next(s for s in paragraph.findall(".//text:span", NS)
+                        if "Texto normal" in "".join(s.itertext()))
+            self.assertEqual(properties(span).get("{%s}font-family" % NS["fo"]), "Times New Roman")
+            item = next(p for p in body.findall(".//text:list-item/text:p", NS)
+                        if "Ensayo uno" in "".join(p.itertext()))
+            self.assertEqual(properties(item).get("{%s}font-family" % NS["fo"]), "Courier New")
+            self.assertEqual(properties(item).get("{%s}font-size" % NS["fo"]), "11pt")
+            heading = next(h for h in body.findall(".//text:h", NS)
+                           if h.get("{%s}outline-level" % NS["text"]) == "1")
+            self.assertEqual(properties(heading).get("{%s}font-family" % NS["fo"]), "Arial")
+            self.assertEqual(properties(heading).get("{%s}font-size" % NS["fo"]), "15pt")
+            footer = styles.find(".//style:footer", NS)
+            self.assertIsNotNone(footer.find(".//text:page-number", NS))
+            self.assertIn("Pág.", "".join(footer.itertext()))
+            with ZipFile(documents / record["presupuesto"]) as archive:
+                budget_styles = ET.fromstring(archive.read("styles.xml"))
+            body_style = next(s for s in budget_styles.findall(".//style:style", NS)
+                              if s.get("{%s}name" % NS["style"]) == "ReportBody")
+            self.assertEqual(body_style.find("style:text-properties", NS).get(
+                "{%s}font-family" % NS["fo"]), "Times New Roman")
+            self.assertEqual(body_style.find("style:text-properties", NS).get(
+                "{%s}font-size" % NS["fo"]), "12pt")
+
+    def test_list_expansion_preserves_preceding_empty_paragraphs_and_spans(self) -> None:
+        """Respeta los párrafos vacíos y el texto y estilo alrededor de una lista."""
+        xml = (
+            '<root xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+            '<text:p text:style-name="empty"/><text:p text:style-name="body">'
+            '<text:span text:style-name="outer">Antes <text:span>MARKER</text:span> después'
+            '</text:span></text:p></root>'
+        )
+        result = _expand_list_fields(xml, {"MARKER": "Inicio\n- Uno\n- Dos\nFinal"}, "Lista")
+        root = ET.fromstring(result)
+        self.assertEqual(root.find("text:p", NS).get("{%s}style-name" % NS["text"]), "empty")
+        self.assertIn("Antes Inicio", "".join(root.itertext()))
+        self.assertIn("Final después", "".join(root.itertext()))
+        self.assertEqual(
+            ["".join(item.itertext()) for item in root.findall(".//text:list-item", NS)],
+            ["Uno", "Dos"],
+        )
 
     def test_category_marker_requires_selected_category(self) -> None:
         """No elimina silenciosamente el marcador si falta la categoría."""
@@ -749,6 +931,62 @@ class SdaGenerationTests(unittest.TestCase):
         self.assertEqual(history(self.library / "Historial"), [])
 
 
+class SdaTariffRevisionTests(unittest.TestCase):
+    """Comprueba la validación y el registro de ediciones de tarifas."""
+
+    def test_revision_and_conflict_leave_valid_files(self) -> None:
+        """Registra versiones consecutivas y rechaza errores sin alterar los archivos."""
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "tarifa.csv"
+            path.write_text(
+                "id;ensayo;empresa;precio_2026\n1;Ensayo;A;10\n",
+                encoding="utf-8",
+            )
+            history = path.with_name("tarifa_historial.md")
+            tariff = load_tariff(path)
+            rows = [{**tariff.rows[0], "empresa": "B", "precio_2026": "12.5"}]
+            tariff = save_tariff_revision(
+                path, tariff, rows, original=path.read_bytes(), history_original=None,
+                author="Autor", change_date="15/12/2026", change="Actualizar tarifa",
+            )
+            self.assertEqual(tariff.rows[0]["empresa"], "B")
+            self.assertEqual(tariff.rows[0]["precio_2026"], "12.5")
+            before_csv, before_history = path.read_bytes(), history.read_bytes()
+            invalid = [{**tariff.rows[0], "precio_2026": "-1"}]
+            with self.assertRaises(ValueError):
+                save_tariff_revision(
+                    path, tariff, invalid, original=before_csv, history_original=before_history,
+                    author="Autor", change_date="15/12/2026", change="Inválido",
+                )
+            duplicate = [tariff.rows[0], tariff.rows[0]]
+            with self.assertRaises(ValueError):
+                save_tariff_revision(
+                    path, tariff, duplicate, original=before_csv, history_original=before_history,
+                    author="Autor", change_date="15/12/2026", change="Duplicado",
+                )
+            with self.assertRaises(ValueError):
+                save_tariff_revision(
+                    path, tariff, rows, original=before_csv, history_original=before_history,
+                    author="", change_date="15/12/2026", change="Sin autor",
+                )
+            self.assertEqual(path.read_bytes(), before_csv)
+            self.assertEqual(history.read_bytes(), before_history)
+            with self.assertRaises(ValueError):
+                save_tariff_revision(
+                    path, tariff, rows, original=b"otra version", history_original=before_history,
+                    author="Autor", change_date="15/12/2026", change="Conflicto",
+                )
+            self.assertEqual(path.read_bytes(), before_csv)
+            self.assertEqual(history.read_bytes(), before_history)
+            save_tariff_revision(
+                path, tariff, rows, original=before_csv, history_original=before_history,
+                author="Otra autora", change_date="16/12/2026", change="Revisión",
+            )
+            revisions, _ = read_revisions(history.read_text(encoding="utf-8"))
+            self.assertEqual([revision.version for revision in revisions], [2, 1])
+            self.assertEqual(revisions[0].author, "Otra autora")
+
+
 class SdaQtTests(unittest.TestCase):
     """Comprueba el flujo de la utilidad desde la ventana principal."""
 
@@ -1041,22 +1279,32 @@ class SdaQtTests(unittest.TestCase):
             window = BudgetMainWindow()
             try:
                 tool = SdaWindow(window, library)
+                self.assertIn("Biblioteca comprobada", tool.library_valid.text())
+                tool.table.item(0, tool.table.columnCount() - 2).setText("2")
                 self.assertEqual(
                     [tool.table.horizontalHeaderItem(i).text() for i in range(tool.table.columnCount())],
-                    ["Ensayo", "Precio 2026", "Cantidad", "Importe"],
+                    ["Material", "Ensayo", "Precio 2026", "Unidad", "Cantidad", "Importe"],
                 )
                 tariff_path = library / "Datos" / "tarifa.csv"
 
                 def edit(dialog):
                     """Simula editar y guardar una partida en la biblioteca."""
+                    table = dialog.findChild(QTableWidget)
+                    table.item(0, tool.tariff.columns.index("precio_2026")).setText("30")
                     dialog.findChild(QTextEdit).setPlainText("Texto revisado")
+                    dialog.findChild(QLineEdit, "tariffRevisionAuthor").setText("Autor de prueba")
                     next(button for button in dialog.findChildren(QPushButton)
                          if button.text() == "Guardar").click()
                     return QDialog.DialogCode.Accepted
 
-                with patch.object(QDialog, "exec", edit):
+                with patch.object(QDialog, "exec", edit), patch.object(QMessageBox, "critical") as error:
                     tool._edit_library()
+                error.assert_not_called()
                 self.assertEqual(load_tariff(tariff_path).rows[0]["descripcion"], "Texto revisado")
+                self.assertEqual(load_tariff(tariff_path).rows[0]["precio_2026"], "30")
+                self.assertEqual(tool.table.item(0, tool.table.columnCount() - 2).text(), "2")
+                self.assertEqual(tool.table.item(0, tool.table.columnCount() - 1).text(), "60,00 €")
+                self.assertTrue((library / "Datos" / "tarifa_historial.md").is_file())
                 reopened = SdaWindow(window, library)
                 self.assertEqual(reopened.tariff_path, tariff_path)
                 self.assertEqual(reopened.tariff.rows[0]["descripcion"], "Texto revisado")
@@ -1064,6 +1312,81 @@ class SdaQtTests(unittest.TestCase):
                 tool.close()
                 reopened.close()
             finally:
+                window.close()
+                self.application.processEvents()
+
+    def test_compare_company_tariffs_preserves_selected_lines(self) -> None:
+        """Agrupa coincidencias entre empresas sin mezclar precios ni cantidades."""
+        from tools.utilidades.sda.qt_window import SdaWindow
+
+        with TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            library = self._library(directory)
+            (library / "Datos" / "tarifa.csv").write_text(
+                "id;material;ensayo;anio_tarifa;empresa;metodologia;precio_2026;unidad\n"
+                "1;Suelo;Granulometría;2026;A;Método A;10;ud\n"
+                "2;Árido;Granulometría;2026;B;Otro;99;ud\n"
+                "3;Suelo;Otro;2026;A;Método;1;ud\n"
+                "4;suelo;GRANULOMETRÍA;2026;B;Método B;20;ud\n"
+                "5;Suelo;Otro;2025;A;Método;2;ud\n",
+                encoding="utf-8",
+            )
+            window = BudgetMainWindow()
+            tool = SdaWindow(window, library)
+            try:
+                self.assertEqual(
+                    [tool.table.horizontalHeaderItem(i).text()
+                     for i in range(tool.table.columnCount())],
+                    ["Material", "Ensayo", "Empresa", "Año tarifa", "Precio 2026",
+                     "Unidad", "Cantidad", "Importe"],
+                )
+                quantity = tool.table.columnCount() - 2
+                tool.table.item(3, quantity).setText("2")
+                tool.multiple_companies.setChecked(True)
+                self.assertEqual(
+                    [tool.table.isRowHidden(i) for i in range(5)],
+                    [False, True, True, False, True],
+                )
+                header = tool.table.verticalHeader()
+                self.assertEqual([header.logicalIndex(i) for i in range(2)], [0, 3])
+                self.assertEqual(tool._data()["lineas"], [{"id": "4", "cantidad": "2"}])
+                self.assertEqual(tool.table.item(3, quantity + 1).text(), "40,00 €")
+                tool.search.setText("método b")
+                self.assertTrue(tool.table.isRowHidden(0))
+                self.assertFalse(tool.table.isRowHidden(3))
+                tool.search.clear()
+                tool.multiple_companies.setChecked(False)
+                self.assertEqual([header.logicalIndex(i) for i in range(5)], list(range(5)))
+                self.assertEqual(tool.table.item(3, quantity).text(), "2")
+            finally:
+                tool._dirty = False
+                tool.close()
+                window.close()
+                self.application.processEvents()
+
+    def test_invalid_library_selection_keeps_checked_library(self) -> None:
+        """Una selección inválida muestra el error y conserva la biblioteca anterior."""
+        from tools.utilidades.sda.qt_window import SdaWindow
+
+        with TemporaryDirectory() as directory, patch(
+            "budget_qt_window.user_data_directory", return_value=Path(directory),
+        ):
+            library = self._library(directory)
+            invalid = Path(directory) / "incompleta"
+            invalid.mkdir()
+            window = BudgetMainWindow()
+            tool = SdaWindow(window, library)
+            try:
+                with patch.object(QFileDialog, "getExistingDirectory", return_value=str(invalid)), \
+                        patch.object(QMessageBox, "critical") as error:
+                    tool._choose_library_folder()
+                error.assert_called_once()
+                self.assertEqual(tool.library_path, library.resolve())
+                self.assertIn("Biblioteca comprobada", tool.library_valid.text())
+            finally:
+                tool._dirty = False
+                tool.close()
                 window.close()
                 self.application.processEvents()
 
