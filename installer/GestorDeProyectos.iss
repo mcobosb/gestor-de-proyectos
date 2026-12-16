@@ -1,13 +1,25 @@
 ﻿#define AppName "Gestor de Proyectos"
-#define AppVersion "2.4.3"
+#define AppVersion "2.5.0"
 #define AppPublisher "Manuel Cobos Budia"
 #define AppExecutable "GestorDeProyectos.exe"
+#define AppCopyright "Copyright © 2026 Manuel Cobos Budia"
 
 [Setup]
 AppId={{9A58E46D-14C2-467B-8E08-02A1479AD457}
 AppName={#AppName}
 AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
+AppPublisherURL=https://github.com/mcobosb/gestor-de-proyectos
+AppSupportURL=https://github.com/mcobosb/gestor-de-proyectos/issues
+AppCopyright={#AppCopyright}
+SetupIconFile=..\iconos\logo.ico
+VersionInfoVersion={#AppVersion}.0
+VersionInfoCompany={#AppPublisher}
+VersionInfoDescription=Gestión de presupuestos, planificación y certificaciones
+VersionInfoProductName={#AppName}
+VersionInfoProductVersion={#AppVersion}
+VersionInfoCopyright={#AppCopyright}
 DefaultDirName={localappdata}\Programs\Gestor de Proyectos
 DefaultGroupName={#AppName}
 UninstallDisplayIcon={app}\{#AppExecutable}
