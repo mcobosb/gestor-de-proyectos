@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.0 — 2026-12-16
+
+- **Versión y arranque.** Actualizados los metadatos de la aplicación, la pantalla
+  de inicio y los archivos de distribución a la versión 2.5.0.
+
 ## 2.4.3 — 2026-12-07
 
 - **Distribución.** Actualizadas las versiones de la aplicación y del instalador.

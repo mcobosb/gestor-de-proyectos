@@ -86,6 +86,7 @@ def main() -> int:
     os.environ.setdefault("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(APPLICATION_NAME)
+    app.setApplicationVersion(APPLICATION_VERSION)
     app.setOrganizationName("mcobosb")
     app.setWindowIcon(
         QIcon(str(application_directory(__file__) / "iconos" / "logo.ico"))

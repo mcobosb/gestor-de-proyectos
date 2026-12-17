@@ -67,6 +67,17 @@ New-Item -ItemType Directory -Force -Path $toolsOutput | Out-Null
 $compiledTools = @()
 $toolsSource = Join-Path $repositoryRoot "tools"
 foreach ($requiredResource in @(
+    "iconos\logo.ico",
+    "iconos\Arranque.jpg",
+    "LICENSE",
+    "docs\MANUAL_USUARIO.md"
+)) {
+    $resourcePath = Join-Path $repositoryRoot $requiredResource
+    if (-not (Test-Path -LiteralPath $resourcePath -PathType Leaf)) {
+        throw "Falta un recurso de distribución: $resourcePath"
+    }
+}
+foreach ($requiredResource in @(
     "CMUN.csv",
     "CPRO.csv",
     "cpv_2008_xls.zip",
@@ -176,8 +187,8 @@ foreach ($tool in Get-ChildItem $toolsSource -Filter "*.py" -Recurse -File) {
     --windows-icon-from-ico=iconos\logo.ico `
     --company-name="Manuel Cobos Budia" `
     --product-name="Gestor de Proyectos" `
-    --file-version=2.4.3 `
-    --product-version=2.4.3 `
+    --file-version=2.5.0 `
+    --product-version=2.5.0 `
     --file-description="Gestión de presupuestos, planificación y certificaciones" `
     --output-dir=$nuitkaOutput `
     --output-filename=GestorDeProyectos.exe `
@@ -288,4 +299,4 @@ if ($LASTEXITCODE -ne 0) {
     throw "La creación del instalador con Inno Setup ha fallado."
 }
 
-Write-Host "Instalador creado en dist\GestorDeProyectos-Setup-2.4.3.exe"
+Write-Host "Instalador creado en dist\GestorDeProyectos-Setup-2.5.0.exe"

@@ -51,6 +51,10 @@ class DistributionTests(unittest.TestCase):
         self.assertIn(f"GestorDeProyectos-Setup-{APPLICATION_VERSION}.exe", build_script)
         installer = (ROOT / "installer" / "GestorDeProyectos.iss").read_text(encoding="utf-8-sig")
         self.assertIn(f'#define AppVersion "{APPLICATION_VERSION}"', installer)
+        self.assertIn("AppVerName={#AppName} {#AppVersion}", installer)
+        self.assertIn("SetupIconFile=..\\iconos\\logo.ico", installer)
+        self.assertIn("VersionInfoVersion={#AppVersion}.0", installer)
+        self.assertIn("VersionInfoProductVersion={#AppVersion}", installer)
 
     def test_budget_fixture_contains_only_synthetic_records(self):
         """Impide incorporar campos libres o metadatos privados en el BC3 de prueba."""
