@@ -92,7 +92,7 @@ class SdaZipTests(unittest.TestCase):
 
     def test_unsafe_zip_is_rejected_without_extracting_outside(self) -> None:
         """Rechaza rutas de escape aun cuando la biblioteca contiene todos sus recursos."""
-        from tools.utilidades.sda.zip_library import validate_sda_zip
+        from tools.utilidades.sda.zip_library import SdaZipLibrary, validate_sda_zip
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -101,7 +101,10 @@ class SdaZipTests(unittest.TestCase):
                 output.writestr("../fuera.txt", "contenido")
             with self.assertRaisesRegex(ValueError, "Entrada ZIP"):
                 validate_sda_zip(archive)
+            with self.assertRaisesRegex(ValueError, "Entrada ZIP"):
+                SdaZipLibrary(archive)
             self.assertFalse((root / "fuera.txt").exists())
+            self.assertFalse(archive.with_suffix(".sda.lock").exists())
 
 
 class SdaGenerationTests(unittest.TestCase):
